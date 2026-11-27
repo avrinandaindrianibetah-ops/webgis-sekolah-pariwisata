@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebGIS Sekolah dan Pariwisata - Kepulauan Sitaro</title>
+  
+  <!-- Leaflet CSS CDN -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <!-- Custom CSS -->
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- Header dan Judul WebGIS -->
+  <header>
+    <div class="header-content">
+      <h1>WebGIS Sekolah dan Pariwisata</h1>
+      <p>Persebaran Fasilitas Pendidikan &amp; Destinasi Wisata Kabupaten Kepulauan Siau Tagulandang Biaro</p>
+    </div>
+  </header>
+
+  <!-- Panel Informasi & Filter Kategori -->
+  <section class="control-panel">
+    <div class="filter-group">
+      <span class="filter-label">Filter Kategori:</span>
+      <button class="filter-btn active" data-category="Semua">Semua Objek (100)</button>
+      <button class="filter-btn" data-category="Sekolah">Sekolah</button>
+      <button class="filter-btn" data-category="Pariwisata">Pariwisata</button>
+    </div>
+    <div class="info-summary">
+      <span>Wilayah: <strong>Kab. Kep. Sitaro</strong></span> | 
+      <span>Sekolah: <strong id="school-count">0</strong></span> | 
+      <span>Pariwisata: <strong id="tourism-count">0</strong></span> | 
+      <span>Ditampilkan: <strong id="object-count">0</strong> Objek</span>
+    </div>
+  </section>
+
+  <!-- Area Peta Utama -->
+  <main>
+    <div id="map"></div>
+  </main>
+
+  <!-- Footer / Informasi Pembuat -->
+  <footer>
+    <p>Sumber Data: Dataset Spasial Sekolah &amp; Pariwisata (WGS 1984) &amp; RBI BIG | Tahun 2026</p>
+  </footer>
+
+  <!-- Leaflet JS CDN -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Custom JavaScript -->
+  <script src="js/script.js"></script>
+</body>
+</html>
