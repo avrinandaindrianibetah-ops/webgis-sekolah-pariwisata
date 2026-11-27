@@ -15,7 +15,7 @@ const objekLayer = L.layerGroup().addTo(map);
 let allFeatures = []; // Menyimpan seluruh data titik untuk keperluan filter
 
 // 4. Memuat Batas Kabupaten (batas_kabupaten.geojson)
-fetch('data/batas_kabupaten.geojson')
+fetch('data/Batas_Kabupaten.geojson')
   .then(res => res.json())
   .then(data => {
     L.geoJSON(data, {
@@ -30,7 +30,7 @@ fetch('data/batas_kabupaten.geojson')
   .catch(err => console.warn('File batas_kabupaten.geojson tidak dimuat:', err));
 
 // 5. Memuat Batas Kecamatan (batas_kecamatan.geojson)
-fetch('data/batas_kecamatan.geojson')
+fetch('data/Batas_Kecamatan.geojson')
   .then(res => res.json())
   .then(data => {
     L.geoJSON(data, {
@@ -110,7 +110,7 @@ function renderMarkers(selectedCategory) {
 }
 
 // 7. Memuat Data Titik Sekolah & Pariwisata (sekolah_pariwisata.geojson)
-fetch('data/sekolah_pariwisata.geojson')
+fetch('data/Sekolah_Pariwisata.geojson')
   .then(res => res.json())
   .then(data => {
     allFeatures = data.features || [];
