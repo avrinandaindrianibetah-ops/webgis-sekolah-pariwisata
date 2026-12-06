@@ -353,10 +353,11 @@
           <span>Reset</span>
         </button>
 
-        <!-- Tombol Toggle Daftar Lokasi (Rata Kanan, Selalu 1 Baris) -->
-        <button type="button" class="top-list-toggle-btn" id="location-drawer-toggle-btn" aria-expanded="false" aria-controls="location-drawer">
+        <!-- Tombol Toggle Daftar Lokasi (Rata Kanan, Selalu 1 Baris; Ringkas di HP) -->
+        <button type="button" class="top-list-toggle-btn" id="location-drawer-toggle-btn" aria-expanded="false" aria-controls="location-drawer" aria-label="Buka Daftar Lokasi">
           <i data-lucide="list" class="icon-sm"></i>
-          <span id="location-drawer-btn-label" class="tabular">Daftar Lokasi (0)</span>
+          <span class="list-btn-word">Daftar Lokasi</span>
+          <span id="location-drawer-btn-label" class="tabular">(0)</span>
         </button>
 
         <!-- Handle Tarik Minimalis di Tepi Bawah Bilah (Klik / Tarik ke Bawah) -->
@@ -847,10 +848,20 @@
                 <h2>Sekolah vs Pariwisata per Kecamatan</h2>
                 <p>Klik batang kecamatan untuk langsung memfilter dan menyorot wilayah di Peta Interaktif</p>
               </div>
-              <div class="segmented-control segmented-compact" role="group" aria-label="Mode Grafik Kecamatan">
-                <button type="button" class="seg-btn active" data-chart-mode="Perbandingan">Perbandingan</button>
-                <button type="button" class="seg-btn" data-chart-mode="Sekolah">Sekolah</button>
-                <button type="button" class="seg-btn" data-chart-mode="Pariwisata">Pariwisata</button>
+              <div class="card-filter-wrap" id="chart-mode-filter-wrap">
+                <button type="button" class="filter-trigger-btn" id="chart-mode-filter-btn" aria-expanded="false" aria-controls="chart-mode-filter-popover" aria-label="Filter Mode Grafik" title="Filter Mode Grafik">
+                  <svg class="filter-funnel-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+                  </svg>
+                </button>
+                <div class="card-filter-popover" id="chart-mode-filter-popover" aria-hidden="true">
+                  <div class="card-filter-popover-title">Mode Grafik Kecamatan</div>
+                  <div class="segmented-control segmented-compact" role="group" aria-label="Mode Grafik Kecamatan">
+                    <button type="button" class="seg-btn active" data-chart-mode="Perbandingan">Perbandingan</button>
+                    <button type="button" class="seg-btn" data-chart-mode="Sekolah">Sekolah</button>
+                    <button type="button" class="seg-btn" data-chart-mode="Pariwisata">Pariwisata</button>
+                  </div>
+                </div>
               </div>
             </div>
             <div class="chart-stage chart-stage-lg">
@@ -907,17 +918,27 @@
               <h2>Perbandingan 2 Kecamatan</h2>
               <p>Bandingkan jumlah sekolah, destinasi wisata, luas wilayah, kepadatan per km&sup2;, dan rasio fasilitas antar kecamatan</p>
             </div>
-            <div class="compare-selectors" role="group" aria-label="Pilih dua kecamatan untuk dibandingkan">
-              <div class="select-wrap compare-select-wrap">
-                <select id="compare-kec-a" class="form-select" aria-label="Pilih Kecamatan A"></select>
-                <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
-              </div>
-              <button type="button" class="nav-icon-btn compare-swap-btn" id="compare-swap-btn" title="Tukar Kecamatan A dan B" aria-label="Tukar posisi Kecamatan A dan B">
-                <i data-lucide="arrow-left-right" class="icon-xs"></i>
+            <div class="card-filter-wrap" id="compare-filter-wrap">
+              <button type="button" class="filter-trigger-btn" id="compare-filter-btn" aria-expanded="false" aria-controls="compare-filter-popover" aria-label="Pilih 2 Kecamatan untuk Dibandingkan" title="Pilih Kecamatan Perbandingan">
+                <svg class="filter-funnel-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+                </svg>
               </button>
-              <div class="select-wrap compare-select-wrap">
-                <select id="compare-kec-b" class="form-select" aria-label="Pilih Kecamatan B"></select>
-                <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
+              <div class="card-filter-popover card-filter-popover-wide" id="compare-filter-popover" aria-hidden="true">
+                <div class="card-filter-popover-title">Pilih 2 Kecamatan</div>
+                <div class="compare-selectors" role="group" aria-label="Pilih dua kecamatan untuk dibandingkan">
+                  <div class="select-wrap compare-select-wrap">
+                    <select id="compare-kec-a" class="form-select" aria-label="Pilih Kecamatan A"></select>
+                    <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
+                  </div>
+                  <button type="button" class="nav-icon-btn compare-swap-btn" id="compare-swap-btn" title="Tukar Kecamatan A dan B" aria-label="Tukar posisi Kecamatan A dan B">
+                    <i data-lucide="arrow-left-right" class="icon-xs"></i>
+                  </button>
+                  <div class="select-wrap compare-select-wrap">
+                    <select id="compare-kec-b" class="form-select" aria-label="Pilih Kecamatan B"></select>
+                    <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -931,11 +952,20 @@
               <h2>Ranking 10 Kecamatan Kepulauan Sitaro</h2>
               <p>Perbandingan rasio fasilitas pendidikan dan pariwisata di setiap wilayah administrasi</p>
             </div>
-            <div class="sort-pills" role="group" aria-label="Urutkan Ranking Kecamatan">
-              <span class="sort-label">Urutkan:</span>
-              <button type="button" class="sort-pill active" data-rank-sort="total">Total</button>
-              <button type="button" class="sort-pill" data-rank-sort="sekolah">Sekolah</button>
-              <button type="button" class="sort-pill" data-rank-sort="pariwisata">Pariwisata</button>
+            <div class="card-filter-wrap" id="rank-sort-filter-wrap">
+              <button type="button" class="filter-trigger-btn" id="rank-sort-filter-btn" aria-expanded="false" aria-controls="rank-sort-filter-popover" aria-label="Urutkan Ranking Kecamatan" title="Urutkan Ranking Kecamatan">
+                <svg class="filter-funnel-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+                </svg>
+              </button>
+              <div class="card-filter-popover" id="rank-sort-filter-popover" aria-hidden="true">
+                <div class="card-filter-popover-title">Urutkan Ranking</div>
+                <div class="sort-pills" role="group" aria-label="Urutkan Ranking Kecamatan">
+                  <button type="button" class="sort-pill active" data-rank-sort="total">Total</button>
+                  <button type="button" class="sort-pill" data-rank-sort="sekolah">Sekolah</button>
+                  <button type="button" class="sort-pill" data-rank-sort="pariwisata">Pariwisata</button>
+                </div>
+              </div>
             </div>
           </div>
           <div class="table-responsive">
@@ -981,15 +1011,25 @@
               <h2>Report &amp; Export Studio</h2>
               <p>Pilih cakupan data ekspor lalu unduh laporan tabel atau cetak peta visual</p>
             </div>
-            <div class="scope-pill-group" role="radiogroup" aria-label="Cakupan data ekspor">
-              <label class="scope-radio-pill">
-                <input type="radio" name="export-scope" value="filtered" id="export-scope-filtered" checked>
-                <span id="export-scope-filtered-label">Data Sesuai Filter Aktif (100)</span>
-              </label>
-              <label class="scope-radio-pill">
-                <input type="radio" name="export-scope" value="all" id="export-scope-all">
-                <span>Semua 100 Data</span>
-              </label>
+            <div class="card-filter-wrap" id="export-scope-filter-wrap">
+              <button type="button" class="filter-trigger-btn" id="export-scope-filter-btn" aria-expanded="false" aria-controls="export-scope-filter-popover" aria-label="Filter Cakupan Ekspor" title="Filter Cakupan Data Ekspor">
+                <svg class="filter-funnel-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+                </svg>
+              </button>
+              <div class="card-filter-popover card-filter-popover-wide" id="export-scope-filter-popover" aria-hidden="true">
+                <div class="card-filter-popover-title">Cakupan Data Ekspor</div>
+                <div class="scope-pill-group" role="radiogroup" aria-label="Cakupan data ekspor">
+                  <label class="scope-radio-pill">
+                    <input type="radio" name="export-scope" value="filtered" id="export-scope-filtered" checked>
+                    <span id="export-scope-filtered-label">Data Sesuai Filter Aktif (100)</span>
+                  </label>
+                  <label class="scope-radio-pill">
+                    <input type="radio" name="export-scope" value="all" id="export-scope-all">
+                    <span>Semua 100 Data</span>
+                  </label>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1236,6 +1276,9 @@
     <span>Disusun oleh: Avrinanda Indriani Betah &bull; WebGIS Kepulauan Sitaro</span>
     <span>Sumber Data: Dataset Spasial Sitaro (2026) &amp; RBI BIG &bull; WGS 1984 (EPSG:4326)</span>
   </div>
+
+  <!-- Mobile Bottom-Sheet Backdrop untuk Semua Panel Filter -->
+  <div class="filter-sheet-backdrop hidden" id="filter-sheet-backdrop" aria-hidden="true"></div>
 
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="true"></div>

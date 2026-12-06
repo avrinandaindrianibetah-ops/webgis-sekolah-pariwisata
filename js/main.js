@@ -1010,7 +1010,26 @@ document.addEventListener('DOMContentLoaded', async () => {
       setLocationDrawerOpen(false);
     });
 
-    // Reusable Click + Pull/Drag Collapsible Filter Tray (Berlaku di Peta Interaktif & Data Master pada semua layar)
+    // Backdrop terpadu untuk Bottom Sheet Filter di HP + manajemen agar hanya 1 panel filter terbuka sekaligus
+    const filterSheetBackdrop = document.getElementById('filter-sheet-backdrop');
+    const registeredFilterClosers = [];
+
+    const syncFilterBackdrop = () => {
+      if (!filterSheetBackdrop) return;
+      const anyOpen = Boolean(document.querySelector('.filter-tray-panel.is-open, .card-filter-popover.is-open'));
+      filterSheetBackdrop.classList.toggle('hidden', !anyOpen);
+    };
+
+    const closeAllFilterPanels = (exceptFn = null) => {
+      registeredFilterClosers.forEach((fn) => {
+        if (fn !== exceptFn) fn();
+      });
+      syncFilterBackdrop();
+    };
+
+    filterSheetBackdrop?.addEventListener('click', () => closeAllFilterPanels());
+
+    // Reusable Click + Pull/Drag Collapsible Filter Tray (Berlaku di Peta Interaktif & Data Master pada HP & PC/Laptop)
     function bindCollapsibleFilterTray({
       shellEl,
       toggleBtn,
@@ -1024,13 +1043,20 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       const setTrayOpen = (open) => {
         const next = Boolean(open);
+        if (next) closeAllFilterPanels(closeSelf);
         trayEl.classList.toggle('is-open', next);
         trayEl.classList.toggle('mobile-filters-open', next);
         trayEl.setAttribute('aria-hidden', String(!next));
         toggleBtn?.setAttribute('aria-expanded', String(next));
         toggleBtn?.classList.toggle('is-open', next);
         pullHandle?.classList.toggle('is-open', next);
+        shellEl?.classList.toggle('filter-host-elevated', next);
+        shellEl?.closest('.surface-card')?.classList.toggle('filter-host-elevated', next);
+        syncFilterBackdrop();
       };
+
+      const closeSelf = () => setTrayOpen(false);
+      registeredFilterClosers.push(closeSelf);
 
       const isOpen = () => trayEl.classList.contains('is-open');
 
@@ -1053,7 +1079,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (mode === 'open-or-toggle' && dy >= 18 && !isOpen()) {
               setTrayOpen(true);
               startY = null;
-            } else if (dy <= -18 && isOpen()) {
+            } else if ((mode === 'close-only' || isOpen()) && ((isMobileViewport() && dy >= 22) || (!isMobileViewport() && dy <= -18))) {
               setTrayOpen(false);
               startY = null;
             }
@@ -1100,7 +1126,51 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (e.key === 'Escape' && isOpen()) setTrayOpen(false);
       });
 
-      return () => setTrayOpen(false);
+      return closeSelf;
+    }
+
+    // Reusable Click-to-Reveal Card Filter Popover (Statistik & Export Studio — HP & PC/Laptop)
+    function bindCardFilterPopover({ wrapId, btnId, popoverId, autoCloseOnClickSel = null }) {
+      const wrap = document.getElementById(wrapId);
+      const btn = document.getElementById(btnId);
+      const pop = document.getElementById(popoverId);
+      if (!wrap || !btn || !pop) return;
+
+      const setOpen = (open) => {
+        const next = Boolean(open);
+        if (next) closeAllFilterPanels(closeSelf);
+        pop.classList.toggle('is-open', next);
+        pop.setAttribute('aria-hidden', String(!next));
+        btn.classList.toggle('is-open', next);
+        btn.setAttribute('aria-expanded', String(next));
+        wrap.classList.toggle('filter-host-elevated', next);
+        wrap.closest('.surface-card')?.classList.toggle('filter-host-elevated', next);
+        syncFilterBackdrop();
+      };
+
+      const closeSelf = () => setOpen(false);
+      registeredFilterClosers.push(closeSelf);
+
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setOpen(!pop.classList.contains('is-open'));
+      });
+
+      pop.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (autoCloseOnClickSel && e.target.closest(autoCloseOnClickSel)) {
+          setTimeout(() => setOpen(false), 90);
+        }
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!pop.classList.contains('is-open')) return;
+        if (!wrap.contains(e.target)) setOpen(false);
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && pop.classList.contains('is-open')) setOpen(false);
+      });
     }
 
     const closeMapFilterTray = bindCollapsibleFilterTray({
@@ -1121,7 +1191,34 @@ document.addEventListener('DOMContentLoaded', async () => {
       doneBtn: document.getElementById('master-filter-done-btn'),
     });
 
-    const closeMobileFiltersPopover = closeMapFilterTray;
+    bindCardFilterPopover({
+      wrapId: 'chart-mode-filter-wrap',
+      btnId: 'chart-mode-filter-btn',
+      popoverId: 'chart-mode-filter-popover',
+      autoCloseOnClickSel: '[data-chart-mode]',
+    });
+
+    bindCardFilterPopover({
+      wrapId: 'compare-filter-wrap',
+      btnId: 'compare-filter-btn',
+      popoverId: 'compare-filter-popover',
+    });
+
+    bindCardFilterPopover({
+      wrapId: 'rank-sort-filter-wrap',
+      btnId: 'rank-sort-filter-btn',
+      popoverId: 'rank-sort-filter-popover',
+      autoCloseOnClickSel: '[data-rank-sort]',
+    });
+
+    bindCardFilterPopover({
+      wrapId: 'export-scope-filter-wrap',
+      btnId: 'export-scope-filter-btn',
+      popoverId: 'export-scope-filter-popover',
+      autoCloseOnClickSel: 'input[name="export-scope"]',
+    });
+
+    const closeMobileFiltersPopover = closeAllFilterPanels;
 
     // GIS Panel Collapse / Reopen / Mobile Drawer
     document.getElementById('gis-collapse-btn')?.addEventListener('click', () => setGisPanelCollapsed(true));
@@ -1780,7 +1877,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       state.kecamatan !== 'Semua' ||
       state.searchQuery.trim() !== '';
 
-    setElText('location-drawer-btn-label', hasActiveFilter && total > 0 ? `Daftar Lokasi (${count}/${total})` : `Daftar Lokasi (${count})`);
+    setElText('location-drawer-btn-label', hasActiveFilter && total > 0 ? `(${count}/${total})` : `(${count})`);
     setElText(
       'drawer-summary-text',
       hasActiveFilter && total > 0
