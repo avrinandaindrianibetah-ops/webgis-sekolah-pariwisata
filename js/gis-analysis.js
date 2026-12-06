@@ -41,9 +41,10 @@ export function createGisAnalysis(mapCore, options = {}) {
   function restoreBaselineStatus() {
     if (choroplethEnabled) {
       const titleMap = {
-        Semua: 'Kepadatan Total Fasilitas',
-        Sekolah: 'Kepadatan Fasilitas Sekolah',
-        Pariwisata: 'Kepadatan Objek Pariwisata',
+        Semua: 'Total Objek per Kecamatan',
+        Sekolah: 'Persebaran Fasilitas Sekolah',
+        Pariwisata: 'Persebaran Destinasi Pariwisata',
+        Kepadatan: 'Kepadatan Spasial (Objek / km²)',
       };
       onStatusChange(`Peta Tematik Aktif: ${titleMap[choroplethMetric] || titleMap.Semua}`, 'choropleth');
     } else {
@@ -92,9 +93,23 @@ export function createGisAnalysis(mapCore, options = {}) {
     kecamatanGeoJSON.features.forEach((polyFeature) => {
       const kecName = normalizeKecamatan(polyFeature.properties?.NAMOBJ || polyFeature.properties?.KECAMATAN);
       if (!kecamatanStatsMap.has(kecName)) {
-        kecamatanStatsMap.set(kecName, { name: kecName, total: 0, sekolah: 0, pariwisata: 0 });
+        kecamatanStatsMap.set(kecName, { name: kecName, total: 0, sekolah: 0, pariwisata: 0, areaKm2: 0, density: 0 });
       }
       const stat = kecamatanStatsMap.get(kecName);
+
+      // Hitung luas wilayah akurat (km²) via Turf.js atau fallback atribut LUASWH
+      let polyAreaKm2 = 0;
+      if (hasTurf) {
+        try {
+          polyAreaKm2 = window.turf.area(polyFeature) / 1_000_000;
+        } catch (_err) {
+          polyAreaKm2 = 0;
+        }
+      }
+      if (!Number.isFinite(polyAreaKm2) || polyAreaKm2 <= 0) {
+        polyAreaKm2 = Number(polyFeature.properties?.LUASWH) || 0;
+      }
+      stat.areaKm2 += polyAreaKm2;
 
       if (hasTurf && pointsFC) {
         try {
@@ -126,6 +141,10 @@ export function createGisAnalysis(mapCore, options = {}) {
         if (kat === 'Sekolah') stat.sekolah += 1;
         else stat.pariwisata += 1;
       }
+    });
+
+    kecamatanStatsMap.forEach((stat) => {
+      stat.density = stat.areaKm2 > 0 ? stat.total / stat.areaKm2 : 0;
     });
   }
 
@@ -164,6 +183,7 @@ export function createGisAnalysis(mapCore, options = {}) {
 
   function getMetricCount(stat, metric) {
     if (!stat) return 0;
+    if (metric === 'Kepadatan') return stat.density || 0;
     if (metric === 'Sekolah') return stat.sekolah;
     if (metric === 'Pariwisata') return stat.pariwisata;
     return stat.total;
@@ -171,9 +191,26 @@ export function createGisAnalysis(mapCore, options = {}) {
 
   function buildChoroplethBreaks(metric) {
     const counts = Array.from(kecamatanStatsMap.values()).map((s) => getMetricCount(s, metric));
-    const maxVal = Math.max(1, ...counts);
     const scale = CONFIG.CHOROPLETH_SCALES[metric] || CONFIG.CHOROPLETH_SCALES.Semua;
 
+    if (metric === 'Kepadatan') {
+      const maxVal = Math.max(0.5, ...counts);
+      const step = maxVal / 5;
+      const thresholds = [0, step, step * 2, step * 3, step * 4];
+      const ranges = thresholds.map((low, idx) => {
+        const nextLow = thresholds[idx + 1];
+        const label = idx === thresholds.length - 1
+          ? `≥ ${low.toFixed(2)} /km²`
+          : `${low.toFixed(2)} – ${nextLow.toFixed(2)} /km²`;
+        const shortLabel = idx === thresholds.length - 1
+          ? `≥${low.toFixed(1)}`
+          : `${low.toFixed(1)}–${nextLow.toFixed(1)}`;
+        return { low, color: scale[idx], label, shortLabel };
+      });
+      return { thresholds, scale, ranges };
+    }
+
+    const maxVal = Math.max(1, ...counts);
     const step = Math.max(1, Math.ceil(maxVal / 5));
     const thresholds = [0, step, step * 2, step * 3, step * 4];
 
@@ -269,14 +306,17 @@ export function createGisAnalysis(mapCore, options = {}) {
       },
       onEachFeature: (feature, layer) => {
         const kecName = normalizeKecamatan(feature.properties?.NAMOBJ || feature.properties?.KECAMATAN);
-        const stat = kecamatanStatsMap.get(kecName) || { total: 0, sekolah: 0, pariwisata: 0 };
+        const stat = kecamatanStatsMap.get(kecName) || { total: 0, sekolah: 0, pariwisata: 0, areaKm2: 0, density: 0 };
         const pct = ((stat.total / totalAll) * 100).toFixed(1);
+        const areaText = stat.areaKm2 > 0 ? `${stat.areaKm2.toFixed(2)} km²` : '-';
+        const densText = stat.areaKm2 > 0 ? `${stat.density.toFixed(2)} objek/km²` : '-';
 
         const tooltipHTML = `
           <div class="tabular">
             <strong>Kec. ${escapeHTML(kecName)}</strong><br>
             Total Fasilitas: <strong>${stat.total}</strong> (${pct}%)<br>
-            Sekolah: <strong>${stat.sekolah}</strong> &bull; Pariwisata: <strong>${stat.pariwisata}</strong>
+            Sekolah: <strong>${stat.sekolah}</strong> &bull; Pariwisata: <strong>${stat.pariwisata}</strong><br>
+            Luas: <strong>${areaText}</strong> &bull; Kepadatan: <strong>${densText}</strong>
           </div>
         `;
         layer.bindTooltip(tooltipHTML, { sticky: true, className: 'sitaro-tooltip' });
@@ -298,9 +338,10 @@ export function createGisAnalysis(mapCore, options = {}) {
     mapCore.bringAnalysisLayersToFront();
 
     const titleMap = {
-      Semua: 'Kepadatan Total Fasilitas',
-      Sekolah: 'Kepadatan Fasilitas Sekolah',
-      Pariwisata: 'Kepadatan Objek Pariwisata',
+      Semua: 'Total Objek per Kecamatan',
+      Sekolah: 'Persebaran Fasilitas Sekolah',
+      Pariwisata: 'Persebaran Destinasi Pariwisata',
+      Kepadatan: 'Kepadatan Spasial (Objek / km²)',
     };
 
     mapCore.updateLegendChoropleth({

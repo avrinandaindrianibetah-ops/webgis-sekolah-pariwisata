@@ -1,0 +1,14 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs & Dependencies
+*.log
+node_modules/
+.env
+.env.*

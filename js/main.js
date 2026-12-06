@@ -18,13 +18,17 @@ import {
 } from './map-core.js';
 import { createDashboard } from './dashboard.js';
 import { createGisAnalysis } from './gis-analysis.js';
-import { exportToExcel, exportToCSV, downloadMapPDF, printMapPDF } from './export.js';
+import { createGlobe3D } from './globe-3d.js';
+import { buildHoverCardHTML, getLocationImageInfo, getCategoryVisual } from './category-visuals.js';
+import { exportToExcel, exportToCSV, exportToGeoJSON, downloadMapPDF, printMapPDF } from './export.js';
 
 // =========================================================================
 // STATE APLIKASI TERPUSAT
 // =========================================================================
 const state = {
   activePage: 'home', // Default saat pertama kali dibuka: Beranda
+  viewMode: '2d', // '2d' (Leaflet 2D) atau '3d' (MapLibre 3D Spherical Globe)
+  hasOpenedGlobeOnce: false,
   hasFittedMapOnce: false,
   allFeatures: [],
   filteredFeatures: [],
@@ -252,7 +256,91 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   let analysis = null;
   let dashboard = null;
+  let globe3D = null;
   let heroSatelliteMap = null;
+
+  // =========================================================================
+  // RICH FLOATING HOVER POP-UP CARD CONTROLLER (2D LEAFLET & 3D GLOBE)
+  // =========================================================================
+  let hoverHideTimer = null;
+
+  function hideMapHoverCard(immediate = false) {
+    const card = document.getElementById('map-hover-card');
+    if (!card) return;
+    clearTimeout(hoverHideTimer);
+    if (immediate) {
+      card.classList.add('hidden');
+      card.classList.remove('visible');
+      return;
+    }
+    hoverHideTimer = setTimeout(() => {
+      card.classList.remove('visible');
+      card.classList.add('hidden');
+    }, 120);
+  }
+
+  function showMapHoverCard(feature, point) {
+    const card = document.getElementById('map-hover-card');
+    const stage = document.getElementById('map-canvas-stage');
+    if (!card || !stage || !feature) return;
+    if (isMobileViewport()) return;
+
+    clearTimeout(hoverHideTimer);
+
+    // Hitung estimasi jarak jika pengguna mengaktifkan GPS / titik asal
+    let routeMeta = null;
+    const activeOrigin = mapCore?.getActiveOrigin?.();
+    const coords = feature.geometry?.coordinates;
+    if (activeOrigin && Array.isArray(coords) && typeof window.turf !== 'undefined') {
+      const distKm = window.turf.distance(
+        window.turf.point([activeOrigin.lng, activeOrigin.lat]),
+        window.turf.point([coords[0], coords[1]]),
+        { units: 'kilometers' }
+      );
+      routeMeta = estimateRouteMeta(distKm);
+    }
+
+    card.innerHTML = buildHoverCardHTML(feature, routeMeta);
+
+    const imgEl = card.querySelector('.hover-card-img');
+    if (imgEl) {
+      imgEl.addEventListener('error', () => {
+        const fb = imgEl.getAttribute('data-fallback-src');
+        if (fb && imgEl.src !== fb) {
+          imgEl.src = fb;
+        } else {
+          imgEl.style.display = 'none';
+        }
+      });
+    }
+
+    card.classList.remove('hidden');
+
+    // Posisi cerdas di dalam batas kanvas peta agar tidak pernah terpotong tepi layar
+    const stageW = stage.clientWidth || window.innerWidth;
+    const stageH = stage.clientHeight || window.innerHeight;
+    const cardW = 296;
+    const cardH = card.offsetHeight || 292;
+    const pad = 14;
+    const gap = 16;
+
+    const px = Number(point?.x) || stageW / 2;
+    const py = Number(point?.y) || stageH / 2;
+
+    let left = px + gap;
+    if (left + cardW + pad > stageW) {
+      left = px - cardW - gap;
+    }
+    left = Math.max(pad, Math.min(stageW - cardW - pad, left));
+
+    let top = py - cardH * 0.55;
+    if (top < pad) top = Math.min(stageH - cardH - pad, py + 22);
+    if (top + cardH + pad > stageH) top = Math.max(pad, stageH - cardH - pad);
+
+    card.style.left = `${Math.round(left)}px`;
+    card.style.top = `${Math.round(top)}px`;
+    requestAnimationFrame(() => card.classList.add('visible'));
+  }
 
   function initHeroSatelliteMap() {
     const heroEl = document.getElementById('hero-satellite-map');
@@ -293,6 +381,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const mapCore = createMapCore({
     onBasemapChange: (key) => {
       if (key !== 'dark') state.previousLightBasemap = key;
+      globe3D?.setBasemap(key);
     },
     onDetailRequest: (featureId) => {
       if (state.activePage !== 'map') navigateToPage('map');
@@ -300,6 +389,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     },
     onBufferRequest: (featureId) => {
       closeObjectDetail();
+      if (state.viewMode === '3d') setViewMode('2d');
       navigateToPage('analysis');
       setGisPanelCollapsed(false);
       if (analysis) {
@@ -308,6 +398,27 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     },
     onGeolocationSuccess: () => {},
+    onShareRequest: () => copyShareablePermalink(),
+    onMeasureChange: (active) => {
+      if (active && analysis) {
+        if (analysis.isBufferPickActive()) analysis.setBufferPickMode(false);
+        if (analysis.isNearestPickActive()) analysis.setPickMode(false);
+      }
+    },
+    onMarkerHover: (feature, pt) => showMapHoverCard(feature, pt),
+    onMarkerLeave: () => hideMapHoverCard(false),
+    onToast: showToast,
+  });
+
+  globe3D = createGlobe3D({
+    containerId: 'globe-map',
+    onMarkerHover: (feature, pt) => showMapHoverCard(feature, pt),
+    onMarkerLeave: () => hideMapHoverCard(false),
+    onMarkerClick: (feature) => {
+      const id = feature?.properties?.ID;
+      if (id) openObjectDetail(id);
+    },
+    onCameraHUD: (cam) => mapCore.updateHUDFromExternal(cam),
     onToast: showToast,
   });
 
@@ -367,6 +478,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   initHeroSatelliteMap();
 
   await loadAllSpatialData();
+  applyUrlPermalinkState();
 
   // =========================================================================
   // PEMUATAN DATA SPASIAL & SINKRONISASI BERANDA
@@ -416,7 +528,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         updateHomeMetrics(state.allFeatures);
         populateSubkategoriDropdown();
         populateKecamatanDropdowns(state.allFeatures);
-        dashboard.init(state.allFeatures, state.darkMode);
+        dashboard.init(state.allFeatures, state.darkMode, state.kecamatanGeoJSON);
         analysis.setData(state.allFeatures, state.kecamatanGeoJSON);
 
         applyFilters();
@@ -484,6 +596,144 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (densest) {
       setEl('home-densest-highlight', `Kec. ${densest[0]} (${densest[1]} objek)`);
     }
+
+    // Simpan target angka KPI Beranda agar animasi count-up selalu sinkron dengan GeoJSON aktual
+    const targets = [
+      ['home-kpi-total', total],
+      ['home-kpi-school', school],
+      ['home-kpi-tourism', tourism],
+      ['home-kpi-kec', kecCounts.size],
+    ];
+    targets.forEach(([id, val]) => {
+      const el = document.getElementById(id);
+      if (el) el.dataset.countTarget = String(val);
+    });
+
+    if (state.activePage === 'home') {
+      animateHomeKpiCounters();
+    }
+  }
+
+  // =========================================================================
+  // ANIMASI BERANDA & SCROLL-REVEAL HALAMAN (BERANDA + STATISTIK)
+  // =========================================================================
+  const scrollRevealObservers = new Map();
+
+  function prefersReducedMotion() {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  }
+
+  function animateCountValue(el, targetVal, duration = 880) {
+    if (!el) return;
+    const target = Number(targetVal);
+    if (!Number.isFinite(target)) return;
+    if (prefersReducedMotion() || typeof requestAnimationFrame !== 'function' || target <= 0) {
+      el.textContent = String(target);
+      return;
+    }
+    const startTime = performance.now();
+    const step = (now) => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - progress, 4);
+      el.textContent = String(Math.round(target * eased));
+      if (progress < 1) requestAnimationFrame(step);
+      else el.textContent = String(target);
+    };
+    el.textContent = '0';
+    requestAnimationFrame(step);
+  }
+
+  function animateHomeKpiCounters() {
+    ['home-kpi-total', 'home-kpi-school', 'home-kpi-tourism', 'home-kpi-kec'].forEach((id, idx) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const target = Number(el.dataset.countTarget || el.textContent || 0);
+      if (target > 0) animateCountValue(el, target, 820 + idx * 75);
+    });
+  }
+
+  function triggerPageScrollReveal(pageId) {
+    const pageEl = document.getElementById(pageId);
+    if (!pageEl) return;
+
+    document.documentElement.classList.add('motion-enabled');
+
+    // Replay animasi masuk Hero Beranda secara halus
+    if (pageId === 'page-home') {
+      pageEl.classList.remove('home-anim-ready');
+      void pageEl.offsetWidth;
+      requestAnimationFrame(() => pageEl.classList.add('home-anim-ready'));
+    }
+
+    const oldObs = scrollRevealObservers.get(pageId);
+    if (oldObs) {
+      oldObs.disconnect();
+      scrollRevealObservers.delete(pageId);
+    }
+
+    const groups =
+      pageId === 'page-home'
+        ? [
+            { sel: '.home-stat-col', stagger: 75 },
+            { sel: '.home-section-head', stagger: 0 },
+            { sel: '.feature-card', stagger: 85 },
+            { sel: '.home-info-grid .surface-card', stagger: 100 },
+            { sel: '.island-row', stagger: 65 },
+            { sel: '.home-footer', stagger: 0 },
+          ]
+        : [
+            { sel: '.page-header', stagger: 0 },
+            { sel: '.exec-kpi-card', stagger: 70 },
+            { sel: '.dash-row-main .surface-card', stagger: 90, isChart: true },
+            { sel: '.insight-card', stagger: 75 },
+            { sel: '.dash-row-split .surface-card', stagger: 95, isChart: true },
+            { sel: '#kecamatan-compare-card', stagger: 0 },
+            { sel: '#page-dashboard > .page-container > .surface-card:last-child', stagger: 0 },
+          ];
+
+    const targets = [];
+    groups.forEach(({ sel, stagger, isChart }) => {
+      pageEl.querySelectorAll(sel).forEach((el, idx) => {
+        el.classList.add('reveal-on-scroll');
+        if (isChart) el.classList.add('reveal-chart-card');
+        el.classList.remove('is-visible');
+        el.style.setProperty('--reveal-delay', `${Math.min(idx * stagger, 320)}ms`);
+        targets.push(el);
+      });
+    });
+
+    if (prefersReducedMotion() || typeof IntersectionObserver === 'undefined') {
+      targets.forEach((el) => el.classList.add('is-visible'));
+      if (pageId === 'page-home') animateHomeKpiCounters();
+      return;
+    }
+
+    let homeCountersTriggered = false;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          entry.target.classList.add('is-visible');
+          if (pageId === 'page-home' && !homeCountersTriggered && entry.target.classList.contains('home-stat-col')) {
+            homeCountersTriggered = true;
+            animateHomeKpiCounters();
+          }
+          observer.unobserve(entry.target);
+        });
+      },
+      {
+        root: pageEl,
+        threshold: 0.1,
+        rootMargin: '0px 0px -24px 0px',
+      }
+    );
+
+    targets.forEach((el) => observer.observe(el));
+    scrollRevealObservers.set(pageId, observer);
   }
 
   function bindHomeShortcuts() {
@@ -530,6 +780,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const locDrawer = document.getElementById('location-drawer');
     const gisPanel = document.getElementById('gis-panel');
 
+    if (target === 'analysis' && state.viewMode === '3d') {
+      setViewMode('2d');
+    }
+
     const isMapPage = target === 'map' || target === 'analysis';
     pageHome?.classList.toggle('hidden', target !== 'home');
     mapWorkspace?.classList.toggle('hidden', !isMapPage);
@@ -545,26 +799,96 @@ document.addEventListener('DOMContentLoaded', async () => {
       updateFloatingOverlays();
       mapCore.collapseLayerControl();
 
-      requestAnimationFrame(() => {
-        mapCore.invalidateSize();
+      if (state.viewMode === '3d') {
+        requestAnimationFrame(() => globe3D?.resize());
+      } else {
         requestAnimationFrame(() => {
           mapCore.invalidateSize();
-          const hasData = Boolean(state.kabupatenGeoJSON || state.kecamatanGeoJSON || state.allFeatures.length > 0);
-          if (!state.hasFittedMapOnce && hasData) {
-            if (mapCore.fitDefaultBounds({ padding: [45, 45], maxZoom: 10, animate: false })) {
-              state.hasFittedMapOnce = true;
+          requestAnimationFrame(() => {
+            mapCore.invalidateSize();
+            const hasData = Boolean(state.kabupatenGeoJSON || state.kecamatanGeoJSON || state.allFeatures.length > 0);
+            if (!state.hasFittedMapOnce && hasData) {
+              if (mapCore.fitDefaultBounds({ padding: [45, 45], maxZoom: 10, animate: false })) {
+                state.hasFittedMapOnce = true;
+              }
             }
-          }
+          });
+          setTimeout(() => mapCore.invalidateSize(), 180);
         });
-        setTimeout(() => mapCore.invalidateSize(), 180);
-      });
+      }
     } else if (target === 'home') {
-      requestAnimationFrame(() => heroSatelliteMap?.invalidateSize({ animate: false }));
+      hideMapHoverCard(true);
+      if (mapCore.isMeasureActive()) mapCore.setMeasureActive(false);
+      if (pageHome) pageHome.scrollTop = 0;
+      requestAnimationFrame(() => {
+        heroSatelliteMap?.invalidateSize({ animate: false });
+        triggerPageScrollReveal('page-home');
+      });
     } else if (target === 'dashboard') {
-      requestAnimationFrame(() => dashboard.resizeCharts());
+      hideMapHoverCard(true);
+      if (mapCore.isMeasureActive()) mapCore.setMeasureActive(false);
+      if (pageDashboard) pageDashboard.scrollTop = 0;
+      requestAnimationFrame(() => {
+        triggerPageScrollReveal('page-dashboard');
+        dashboard.onPageShow();
+      });
     } else if (target === 'data') {
+      hideMapHoverCard(true);
+      if (mapCore.isMeasureActive()) mapCore.setMeasureActive(false);
       renderMasterTable(state.filteredFeatures);
     }
+  }
+
+  function setViewMode(mode = '2d') {
+    const nextMode = mode === '3d' ? '3d' : '2d';
+    if (nextMode === '3d' && state.activePage !== 'map') {
+      navigateToPage('map');
+    }
+
+    hideMapHoverCard(true);
+    const mapEl = document.getElementById('map');
+    const globeControls = document.getElementById('globe-controls-bar');
+    const clusterBlock = document.getElementById('cluster-filter-block');
+    const clusterBtn = document.getElementById('cluster-toggle-btn');
+
+    if (nextMode === '3d') {
+      if (mapCore.isMeasureActive()) mapCore.setMeasureActive(false);
+
+      // Saat pertama masuk 3D Globe dari mode Terang OSM, gunakan citra Satellite agar bola Bumi tampil realistis
+      if (!state.hasOpenedGlobeOnce) {
+        state.hasOpenedGlobeOnce = true;
+        if (!state.darkMode && mapCore.getCurrentBasemap() === 'osm') {
+          mapCore.setBasemap('satellite');
+        }
+      }
+
+      globe3D.setBasemap(mapCore.getCurrentBasemap());
+      globe3D.setTheme(state.darkMode);
+      globe3D.setData(state.filteredFeatures, state.kecamatanGeoJSON, state.kabupatenGeoJSON);
+
+      const ok = globe3D.setActive(true);
+      if (!ok) return;
+
+      state.viewMode = '3d';
+      mapEl?.classList.add('hidden');
+      globeControls?.classList.remove('hidden');
+      clusterBlock?.classList.add('hidden');
+      clusterBtn?.classList.add('hidden');
+    } else {
+      state.viewMode = '2d';
+      globe3D.setActive(false);
+      mapEl?.classList.remove('hidden');
+      globeControls?.classList.add('hidden');
+      clusterBlock?.classList.remove('hidden');
+      clusterBtn?.classList.remove('hidden');
+      requestAnimationFrame(() => mapCore.invalidateSize());
+    }
+
+    document.querySelectorAll('.view-mode-btn[data-view-mode]').forEach((btn) => {
+      const isMatch = btn.dataset.viewMode === state.viewMode;
+      btn.classList.toggle('active', isMatch);
+      btn.setAttribute('aria-pressed', String(isMatch));
+    });
   }
 
   function closeMobileNav() {
@@ -574,6 +898,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function bindTopNavbarAndRouting() {
     document.getElementById('brand-home-btn')?.addEventListener('click', () => navigateToPage('home'));
+    document.getElementById('hero-open-globe-btn')?.addEventListener('click', () => {
+      navigateToPage('map');
+      setTimeout(() => setViewMode('3d'), 80);
+    });
 
     document.querySelectorAll('[data-page]').forEach((btn) => {
       btn.addEventListener('click', () => navigateToPage(btn.getAttribute('data-page')));
@@ -601,17 +929,26 @@ document.addEventListener('DOMContentLoaded', async () => {
   // =========================================================================
   function updateFloatingOverlays() {
     const reopenBtn = document.getElementById('floating-reopen-btn');
-    const basemapWrap = document.getElementById('basemap-control');
+    const bottomLeftDock = document.getElementById('map-bottom-left-dock');
+    const topLeftDock = document.getElementById('map-top-left-dock');
+    const showReopen = state.activePage === 'analysis' && state.gisCollapsed;
 
     if (reopenBtn) {
-      reopenBtn.classList.toggle('hidden', !(state.activePage === 'analysis' && state.gisCollapsed));
+      reopenBtn.classList.toggle('hidden', !showReopen);
     }
 
-    if (basemapWrap) {
-      const drawerOpenDesktop = state.activePage === 'map' && state.locationDrawerOpen && !isMobileViewport();
-      const gisOpenDesktop = state.activePage === 'analysis' && !state.gisCollapsed && !isMobileViewport();
-      basemapWrap.classList.toggle('drawer-open-offset', drawerOpenDesktop);
-      basemapWrap.classList.toggle('gis-open-offset', gisOpenDesktop);
+    const drawerOpenDesktop = state.activePage === 'map' && state.locationDrawerOpen && !isMobileViewport();
+    const gisOpenDesktop = state.activePage === 'analysis' && !state.gisCollapsed && !isMobileViewport();
+
+    if (bottomLeftDock) {
+      bottomLeftDock.classList.toggle('drawer-open-offset', drawerOpenDesktop);
+      bottomLeftDock.classList.toggle('gis-open-offset', gisOpenDesktop);
+    }
+
+    if (topLeftDock) {
+      topLeftDock.classList.toggle('drawer-open-offset', drawerOpenDesktop);
+      topLeftDock.classList.toggle('gis-open-offset', gisOpenDesktop);
+      topLeftDock.classList.toggle('reopen-open-offset', showReopen && !isMobileViewport());
     }
   }
 
@@ -673,26 +1010,118 @@ document.addEventListener('DOMContentLoaded', async () => {
       setLocationDrawerOpen(false);
     });
 
-    // Mobile Filter Popover Toggle
-    const mobileFilterBtn = document.getElementById('mobile-filter-toggle-btn');
-    const filtersGroup = document.getElementById('top-bar-filters-group');
+    // Reusable Click + Pull/Drag Collapsible Filter Tray (Berlaku di Peta Interaktif & Data Master pada semua layar)
+    function bindCollapsibleFilterTray({
+      shellEl,
+      toggleBtn,
+      pullHandle,
+      trayEl,
+      grabberEl,
+      doneBtn,
+    }) {
+      if (!trayEl) return () => {};
+      let suppressNextClick = false;
 
-    const closeMobileFiltersPopover = () => {
-      filtersGroup?.classList.remove('mobile-filters-open');
-      mobileFilterBtn?.setAttribute('aria-expanded', 'false');
-    };
+      const setTrayOpen = (open) => {
+        const next = Boolean(open);
+        trayEl.classList.toggle('is-open', next);
+        trayEl.classList.toggle('mobile-filters-open', next);
+        trayEl.setAttribute('aria-hidden', String(!next));
+        toggleBtn?.setAttribute('aria-expanded', String(next));
+        toggleBtn?.classList.toggle('is-open', next);
+        pullHandle?.classList.toggle('is-open', next);
+      };
 
-    mobileFilterBtn?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const willOpen = !filtersGroup?.classList.contains('mobile-filters-open');
-      filtersGroup?.classList.toggle('mobile-filters-open', willOpen);
-      mobileFilterBtn.setAttribute('aria-expanded', String(willOpen));
+      const isOpen = () => trayEl.classList.contains('is-open');
+
+      const attachPullDrag = (el, mode) => {
+        if (!el) return;
+        let startY = null;
+        let dragged = false;
+
+        el.addEventListener('pointerdown', (e) => {
+          if (e.button !== undefined && e.button !== 0) return;
+          startY = e.clientY;
+          dragged = false;
+        });
+
+        window.addEventListener('pointermove', (e) => {
+          if (startY === null) return;
+          const dy = e.clientY - startY;
+          if (Math.abs(dy) >= 18) {
+            dragged = true;
+            if (mode === 'open-or-toggle' && dy >= 18 && !isOpen()) {
+              setTrayOpen(true);
+              startY = null;
+            } else if (dy <= -18 && isOpen()) {
+              setTrayOpen(false);
+              startY = null;
+            }
+          }
+        });
+
+        window.addEventListener('pointerup', () => {
+          if (dragged) {
+            suppressNextClick = true;
+            setTimeout(() => {
+              suppressNextClick = false;
+            }, 60);
+          }
+          startY = null;
+          dragged = false;
+        });
+      };
+
+      const handleToggleClick = (e) => {
+        e.stopPropagation();
+        if (suppressNextClick) return;
+        setTrayOpen(!isOpen());
+      };
+
+      toggleBtn?.addEventListener('click', handleToggleClick);
+      pullHandle?.addEventListener('click', handleToggleClick);
+      grabberEl?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (suppressNextClick) return;
+        setTrayOpen(false);
+      });
+      doneBtn?.addEventListener('click', () => setTrayOpen(false));
+
+      attachPullDrag(toggleBtn, 'open-or-toggle');
+      attachPullDrag(pullHandle, 'open-or-toggle');
+      attachPullDrag(grabberEl, 'close-only');
+
+      document.addEventListener('click', (e) => {
+        if (!isOpen()) return;
+        if (shellEl && !shellEl.contains(e.target)) setTrayOpen(false);
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && isOpen()) setTrayOpen(false);
+      });
+
+      return () => setTrayOpen(false);
+    }
+
+    const closeMapFilterTray = bindCollapsibleFilterTray({
+      shellEl: topBar,
+      toggleBtn: document.getElementById('mobile-filter-toggle-btn'),
+      pullHandle: document.getElementById('map-filter-pull-handle'),
+      trayEl: document.getElementById('top-bar-filters-group'),
+      grabberEl: document.getElementById('map-filter-tray-grabber'),
+      doneBtn: document.getElementById('map-filter-done-btn'),
     });
 
-    document.addEventListener('click', (e) => {
-      if (!filtersGroup?.classList.contains('mobile-filters-open')) return;
-      if (topBar && !topBar.contains(e.target)) closeMobileFiltersPopover();
+    bindCollapsibleFilterTray({
+      shellEl: document.getElementById('master-filter-shell'),
+      toggleBtn: document.getElementById('master-filter-toggle-btn'),
+      pullHandle: document.getElementById('master-filter-pull-handle'),
+      trayEl: document.getElementById('master-filters-tray'),
+      grabberEl: document.getElementById('master-filter-tray-grabber'),
+      doneBtn: document.getElementById('master-filter-done-btn'),
     });
+
+    const closeMobileFiltersPopover = closeMapFilterTray;
 
     // GIS Panel Collapse / Reopen / Mobile Drawer
     document.getElementById('gis-collapse-btn')?.addEventListener('click', () => setGisPanelCollapsed(true));
@@ -747,6 +1176,177 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.addEventListener('resize', () => {
       updateFloatingOverlays();
     });
+
+    // Switcher Proyeksi 2D Peta | 3D Globe & Kontrol Kamera 3D
+    document.querySelectorAll('.view-mode-btn[data-view-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setViewMode(btn.dataset.viewMode || '2d');
+      });
+    });
+
+    document.getElementById('globe-earth-btn')?.addEventListener('click', () => globe3D.flyToEarthGlobe());
+    document.getElementById('globe-orbit-btn')?.addEventListener('click', () => globe3D.toggleOrbit());
+    document.getElementById('globe-tilt-btn')?.addEventListener('click', () => globe3D.toggleTilt());
+    document.getElementById('globe-relief-btn')?.addEventListener('click', () => globe3D.toggleRelief());
+
+    // Quick-Jump 3 Gugus Pulau Kepulauan Sitaro (Sinkron 2D & 3D Globe)
+    document.querySelectorAll('.island-jump-btn[data-island]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const islandKey = btn.dataset.island || 'all';
+        document.querySelectorAll('.island-jump-btn[data-island]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.island === islandKey);
+        });
+
+        // Bila sedang terfilter kecamatan di pulau lain (atau klik "Semua"), otomatis lepas filter kecamatan agar objek di pulau tujuan langsung tampil
+        if (state.kecamatan !== 'Semua') {
+          const kecLower = state.kecamatan.toLowerCase();
+          const belongsToTarget =
+            (islandKey === 'siau' && kecLower.startsWith('siau')) ||
+            (islandKey === 'tagulandang' && kecLower.startsWith('tagulandang')) ||
+            (islandKey === 'biaro' && kecLower.startsWith('biaro'));
+          if (islandKey === 'all' || !belongsToTarget) {
+            state.kecamatan = 'Semua';
+            clearUrlFilterParams();
+            applyFilters();
+          }
+        }
+
+        if (state.viewMode === '3d') {
+          globe3D.flyToIsland(islandKey);
+        } else {
+          mapCore.fitToIslandCluster(islandKey);
+        }
+      });
+    });
+
+    // Alat Ukur Jarak & Luas (Turf.js)
+    document.querySelectorAll('.measure-mode-btn[data-measure-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        mapCore.setMeasureMode(btn.dataset.measureMode || 'distance');
+      });
+    });
+    document.getElementById('measure-undo-btn')?.addEventListener('click', () => mapCore.undoMeasurePoint());
+    document.getElementById('measure-clear-btn')?.addEventListener('click', () => mapCore.clearMeasure());
+    document.getElementById('measure-close-btn')?.addEventListener('click', () => mapCore.setMeasureActive(false));
+  }
+
+  // =========================================================================
+  // SHAREABLE URL PERMALINK (BAGIKAN KONDISI PETA & FILTER)
+  // =========================================================================
+  function buildShareableUrl() {
+    const url = new URL(window.location.href);
+    const params = new URLSearchParams();
+    params.set('page', state.activePage);
+
+    if (state.category !== 'Semua') params.set('cat', state.category);
+    if (state.subkategori !== 'Semua') params.set('subkat', state.subkategori);
+    if (state.kecamatan !== 'Semua') params.set('kec', state.kecamatan);
+    if (state.searchQuery.trim()) params.set('q', state.searchQuery.trim());
+
+    const activeBasemap = mapCore.getCurrentBasemap();
+    if (activeBasemap && activeBasemap !== 'osm') params.set('basemap', activeBasemap);
+    if (state.selectedDetailId) params.set('id', state.selectedDetailId);
+
+    if (state.activePage === 'map' || state.activePage === 'analysis') {
+      if (state.viewMode === '3d') params.set('view', '3d');
+      const cam = state.viewMode === '3d' ? globe3D.getCameraState() : null;
+      const center = cam ? { lat: cam.lat, lng: cam.lng } : mapCore.map.getCenter();
+      const zoom = cam ? cam.zoom : mapCore.map.getZoom();
+      if (center && Number.isFinite(center.lat) && Number.isFinite(center.lng)) {
+        params.set('lat', center.lat.toFixed(5));
+        params.set('lng', center.lng.toFixed(5));
+        params.set('z', String(Math.round(zoom)));
+      }
+    }
+
+    url.search = params.toString();
+    return url.toString();
+  }
+
+  function clearUrlFilterParams() {
+    if (!window.location.search || !window.history || typeof window.history.replaceState !== 'function') return;
+    try {
+      const url = new URL(window.location.href);
+      ['cat', 'subkat', 'kec', 'q', 'id', 'lat', 'lng', 'z'].forEach((k) => url.searchParams.delete(k));
+      const nextSearch = url.searchParams.toString();
+      const nextUrl = `${url.pathname}${nextSearch ? `?${nextSearch}` : ''}${url.hash}`;
+      window.history.replaceState(null, '', nextUrl);
+    } catch (_err) {
+      // Abaikan bila dijalankan via protokol file://
+    }
+  }
+
+  async function copyShareablePermalink() {
+    try {
+      const shareUrl = buildShareableUrl();
+      await copyTextToClipboard(shareUrl);
+      showToast('Tautan kondisi peta berhasil disalin ke clipboard!', 'success');
+    } catch (_err) {
+      showToast('Gagal menyalin tautan peta ke clipboard.', 'warning');
+    }
+  }
+
+  function applyUrlPermalinkState() {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.toString()) return;
+
+    const pPage = params.get('page');
+    const pCat = params.get('cat');
+    const pSubkat = params.get('subkat');
+    const pKec = params.get('kec');
+    const pQuery = params.get('q');
+    const pBasemap = params.get('basemap');
+    const pId = params.get('id');
+    const pLat = parseFloat(params.get('lat') || '');
+    const pLng = parseFloat(params.get('lng') || '');
+    const pZoom = parseInt(params.get('z') || '', 10);
+
+    if (pCat && ['Semua', 'Sekolah', 'Pariwisata'].includes(pCat)) {
+      state.category = pCat;
+      populateSubkategoriDropdown();
+    }
+    if (pSubkat) state.subkategori = pSubkat;
+    if (pKec) state.kecamatan = normalizeKecamatan(pKec);
+    if (pQuery) state.searchQuery = pQuery;
+
+    if (pCat || pSubkat || pKec || pQuery) {
+      applyFilters();
+    }
+
+    if (pBasemap && CONFIG.BASEMAPS[pBasemap]) {
+      mapCore.setBasemap(pBasemap);
+    }
+
+    const targetPage = pPage && ['home', 'map', 'dashboard', 'analysis', 'data'].includes(pPage)
+      ? pPage
+      : (pId || pCat || pKec || Number.isFinite(pLat) ? 'map' : null);
+
+    if (targetPage) {
+      navigateToPage(targetPage);
+    }
+
+    if (params.get('view') === '3d' && (targetPage === 'map' || !targetPage)) {
+      setTimeout(() => setViewMode('3d'), 120);
+    }
+
+    if (pId) {
+      setTimeout(() => {
+        if (mapCore.focusFeature(pId)) {
+          openObjectDetail(pId);
+          state.hasFittedMapOnce = true;
+        }
+      }, 240);
+    } else if (Number.isFinite(pLat) && Number.isFinite(pLng) && Number.isFinite(pZoom)) {
+      setTimeout(() => {
+        mapCore.map.setView([pLat, pLng], Math.min(20, Math.max(8, pZoom)), { animate: false });
+        state.hasFittedMapOnce = true;
+      }, 220);
+    } else if (pKec && targetPage === 'map') {
+      setTimeout(() => {
+        mapCore.fitToKecamatanPolygon(state.kecamatan);
+        state.hasFittedMapOnce = true;
+      }, 220);
+    }
   }
 
   // =========================================================================
@@ -786,6 +1386,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (state.kabupatenGeoJSON) {
       mapCore.renderKabupaten(state.kabupatenGeoJSON, state.darkMode);
     }
+    globe3D?.setTheme(state.darkMode);
+    globe3D?.setBasemap(mapCore.getCurrentBasemap());
     analysis.refreshTheme(state.darkMode);
     dashboard.updateTheme(state.darkMode);
   }
@@ -869,7 +1471,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       `;
     }
 
-    const safePhotoUrl = sanitizeHttpUrl(p.FOTO_URL);
+    const imgInfo = getLocationImageInfo(feature);
     const safeWebsiteUrl = sanitizeHttpUrl(p.WEBSITE);
     const keteranganText = String(p.KETERANGAN || '').trim();
     const rawKecNote =
@@ -879,8 +1481,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (idPill) idPill.textContent = `${p.ID || '-'}`;
 
-    const heroMediaHTML = safePhotoUrl
-      ? `<div class="detail-photo-frame"><img class="detail-hero-img" id="detail-hero-img" src="${escapeHTML(safePhotoUrl)}" alt="Foto lokasi ${escapeHTML(p.NAMA_OBJEK || '')}" loading="lazy"></div>`
+    const heroMediaHTML = imgInfo.url
+      ? `<div class="detail-photo-frame">
+           <img class="detail-hero-img" id="detail-hero-img" src="${escapeHTML(imgInfo.url)}" alt="Citra lokasi ${escapeHTML(p.NAMA_OBJEK || '')}" loading="lazy" referrerpolicy="no-referrer" data-fallback-src="${escapeHTML(imgInfo.fallbackUrl || '')}">
+           ${imgInfo.isSatellite ? '<div class="hover-card-reticle" aria-hidden="true"><span></span></div>' : ''}
+           <span class="detail-photo-caption mono-text">${escapeHTML(imgInfo.caption)}</span>
+         </div>`
       : buildHeroFallbackHTML(kategori, subKat);
 
     const websiteHTML = safeWebsiteUrl
@@ -954,6 +1560,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     const heroImg = document.getElementById('detail-hero-img');
     if (heroImg) {
       heroImg.addEventListener('error', () => {
+        const fallbackSrc = heroImg.getAttribute('data-fallback-src');
+        if (fallbackSrc && heroImg.getAttribute('data-tried-fallback') !== '1') {
+          heroImg.setAttribute('data-tried-fallback', '1');
+          heroImg.src = fallbackSrc;
+          return;
+        }
         const container = document.getElementById('detail-hero-container');
         if (!container) return;
         container.innerHTML = buildHeroFallbackHTML(kategori, subKat);
@@ -982,7 +1594,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     document.getElementById('detail-action-focus')?.addEventListener('click', () => {
       if (!mapCore.markerIndex.has(String(featureId))) resetAllFilters(false);
-      mapCore.focusFeature(featureId);
+      if (state.viewMode === '3d') {
+        globe3D.focusFeature(featureId);
+      } else {
+        mapCore.focusFeature(featureId);
+      }
       if (isMobileViewport()) setLocationDrawerOpen(false);
     });
 
@@ -1083,11 +1699,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         `<optgroup label="Pariwisata">${tKeys.map((k) => `<option value="${escapeHTML(k)}">${escapeHTML(k)} (${tourismCounts.get(k)})</option>`).join('')}</optgroup>`;
     }
 
-    select.innerHTML = html;
+    const selects = ['subkat-filter', 'master-subkat-filter']
+      .map((id) => document.getElementById(id))
+      .filter(Boolean);
+
     if (state.subkategori !== 'Semua' && !availableSet.has(state.subkategori)) {
       state.subkategori = 'Semua';
     }
-    select.value = state.subkategori;
+    selects.forEach((el) => {
+      el.innerHTML = html;
+      el.value = state.subkategori;
+    });
   }
 
   function populateKecamatanDropdowns(features) {
@@ -1131,6 +1753,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     mapCore.renderMarkers(state.filteredFeatures, state.clusteringEnabled);
+    globe3D?.setData(state.filteredFeatures, state.kecamatanGeoJSON, state.kabupatenGeoJSON);
     renderObjectList(state.filteredFeatures);
     renderMasterTable(state.filteredFeatures);
     updateFilterIndicators();
@@ -1151,27 +1774,72 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (el) el.textContent = txt;
     };
 
-    setElText('location-drawer-btn-label', `Daftar Lokasi (${count})`);
-    setElText('drawer-summary-text', `Menampilkan ${count} objek • ${schoolCount} Sekolah • ${tourismCount} Wisata`);
-    setElText('master-table-count', `${count} dari ${total} objek`);
-    setElText('export-scope-filtered-label', `Data Sesuai Filter Aktif (${count})`);
-
     const hasActiveFilter =
       state.category !== 'Semua' ||
       state.subkategori !== 'Semua' ||
       state.kecamatan !== 'Semua' ||
       state.searchQuery.trim() !== '';
 
+    setElText('location-drawer-btn-label', hasActiveFilter && total > 0 ? `Daftar Lokasi (${count}/${total})` : `Daftar Lokasi (${count})`);
+    setElText(
+      'drawer-summary-text',
+      hasActiveFilter && total > 0
+        ? `Menampilkan ${count} dari ${total} objek • ${schoolCount} Sekolah • ${tourismCount} Wisata`
+        : `Menampilkan ${count} objek • ${schoolCount} Sekolah • ${tourismCount} Wisata`
+    );
+    setElText('master-table-count', `${count} dari ${total} objek`);
+    setElText('export-scope-filtered-label', `Data Sesuai Filter Aktif (${count})`);
+
+    const drawerFilterBar = document.getElementById('drawer-active-filter-bar');
+    const drawerFilterText = document.getElementById('drawer-active-filter-text');
+    const drawerResetBtn = document.getElementById('drawer-reset-all-btn');
+    if (drawerFilterBar) {
+      drawerFilterBar.classList.toggle('hidden', !hasActiveFilter);
+      if (hasActiveFilter) {
+        const activeParts = [];
+        if (state.category !== 'Semua') activeParts.push(state.category);
+        if (state.subkategori !== 'Semua') activeParts.push(state.subkategori);
+        if (state.kecamatan !== 'Semua') activeParts.push(`Kec. ${state.kecamatan}`);
+        if (state.searchQuery.trim()) activeParts.push(`"${state.searchQuery.trim()}"`);
+        if (drawerFilterText) drawerFilterText.textContent = `Filter aktif: ${activeParts.join(' • ')}`;
+        if (drawerResetBtn) drawerResetBtn.textContent = `Tampilkan Semua (${total})`;
+      }
+    }
+
     document.getElementById('reset-filters-btn')?.classList.toggle('hidden', !hasActiveFilter);
     document.getElementById('master-reset-btn')?.classList.toggle('hidden', !hasActiveFilter);
 
-    // Sinkronisasi kategori, kecamatan, dan pencarian lintas halaman
+    // Badge jumlah filter dropdown aktif pada tombol Filter (Peta Interaktif & Data Master)
+    const activeSelectFilterCount =
+      (state.category !== 'Semua' ? 1 : 0) +
+      (state.subkategori !== 'Semua' ? 1 : 0) +
+      (state.kecamatan !== 'Semua' ? 1 : 0);
+
+    [
+      ['mobile-filter-toggle-btn', 'map-filter-badge'],
+      ['master-filter-toggle-btn', 'master-filter-badge'],
+    ].forEach(([btnId, badgeId]) => {
+      const btn = document.getElementById(btnId);
+      const badge = document.getElementById(badgeId);
+      btn?.classList.toggle('has-active-filters', activeSelectFilterCount > 0);
+      if (badge) {
+        badge.textContent = String(activeSelectFilterCount);
+        badge.classList.toggle('hidden', activeSelectFilterCount === 0);
+      }
+    });
+
+    // Sinkronisasi kategori, subkategori, kecamatan, dan pencarian lintas halaman
     document.querySelectorAll('.top-cat-btn[data-category]').forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-category') === state.category);
     });
 
     const masterCat = document.getElementById('master-category-filter');
     if (masterCat && masterCat.value !== state.category) masterCat.value = state.category;
+
+    const subMap = document.getElementById('subkat-filter');
+    const subMaster = document.getElementById('master-subkat-filter');
+    if (subMap && subMap.value !== state.subkategori) subMap.value = state.subkategori;
+    if (subMaster && subMaster.value !== state.subkategori) subMaster.value = state.subkategori;
 
     const kecMap = document.getElementById('kecamatan-filter');
     const kecMaster = document.getElementById('master-kecamatan-filter');
@@ -1203,13 +1871,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       .map((feat) => {
         const p = feat.properties || {};
         const kat = normalizeKategori(p.KATEGORI);
-        const isSekolah = kat === 'Sekolah';
-        const iconName = isSekolah ? 'graduation-cap' : 'palmtree';
+        const vis = getCategoryVisual(kat, p.SUB_KAT);
         const safeId = escapeHTML(p.ID || '');
 
         return `
           <div class="object-item" role="listitem" data-object-id="${safeId}">
-            <span class="dot ${isSekolah ? 'dot-sekolah' : 'dot-pariwisata'} object-item-dot" aria-hidden="true"></span>
+            <span class="object-item-icon-badge" style="background-color:${vis.color};" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${vis.iconSvg}</svg>
+            </span>
             <button type="button" class="object-item-body" data-fly-id="${safeId}">
               <div class="object-item-name">${escapeHTML(p.NAMA_OBJEK || 'Tanpa Nama')}</div>
               <div class="object-item-meta">
@@ -1234,7 +1903,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-fly-id');
         if (!id) return;
-        mapCore.focusFeature(id);
+        if (state.viewMode === '3d') globe3D.focusFeature(id);
+        else mapCore.focusFeature(id);
         if (isMobileViewport()) setLocationDrawerOpen(false);
       });
     });
@@ -1244,7 +1914,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         e.stopPropagation();
         const id = btn.getAttribute('data-detail-trigger');
         if (id) {
-          mapCore.focusFeature(id);
+          if (state.viewMode === '3d') globe3D.focusFeature(id);
+          else mapCore.focusFeature(id);
           openObjectDetail(id);
         }
       });
@@ -1334,7 +2005,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!id) return;
         navigateToPage('map');
         setTimeout(() => {
-          mapCore.focusFeature(id);
+          if (state.viewMode === '3d') globe3D.focusFeature(id);
+          else mapCore.focusFeature(id);
           if (isMobileViewport()) setLocationDrawerOpen(false);
         }, 160);
       });
@@ -1343,25 +2015,37 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function setCategoryFilter(category) {
     state.category = category || 'Semua';
+    clearUrlFilterParams();
     populateSubkategoriDropdown();
     applyFilters();
   }
 
   function setSubkategoriFilter(subkategori) {
     state.subkategori = subkategori || 'Semua';
-    const el = document.getElementById('subkat-filter');
-    if (el) el.value = state.subkategori;
+    clearUrlFilterParams();
+    ['subkat-filter', 'master-subkat-filter'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = state.subkategori;
+    });
     applyFilters();
   }
 
   function setKecamatanFilter(kecamatan, fitPolygon = true) {
     state.kecamatan = kecamatan || 'Semua';
+    clearUrlFilterParams();
     applyFilters();
 
     if (fitPolygon && state.kecamatan !== 'Semua' && (state.activePage === 'map' || state.activePage === 'analysis')) {
-      const fitted = mapCore.fitToKecamatanPolygon(state.kecamatan);
-      if (!fitted && state.filteredFeatures.length > 0) {
-        mapCore.fitToGeoJSON({ type: 'FeatureCollection', features: state.filteredFeatures });
+      if (state.viewMode === '3d') {
+        const lower = state.kecamatan.toLowerCase();
+        if (lower.startsWith('siau')) globe3D.flyToIsland('siau');
+        else if (lower.startsWith('tagulandang')) globe3D.flyToIsland('tagulandang');
+        else if (lower.startsWith('biaro')) globe3D.flyToIsland('biaro');
+      } else {
+        const fitted = mapCore.fitToKecamatanPolygon(state.kecamatan);
+        if (!fitted && state.filteredFeatures.length > 0) {
+          mapCore.fitToGeoJSON({ type: 'FeatureCollection', features: state.filteredFeatures });
+        }
       }
     }
   }
@@ -1372,10 +2056,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.kecamatan = 'Semua';
     state.searchQuery = '';
 
+    clearUrlFilterParams();
     populateSubkategoriDropdown();
     applyFilters();
+
+    document.querySelectorAll('.island-jump-btn[data-island]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.island === 'all');
+    });
+
     if (reFit && (state.activePage === 'map' || state.activePage === 'analysis')) {
-      mapCore.fitDefaultBounds();
+      if (state.viewMode === '3d') {
+        globe3D.flyToIsland('all');
+      } else {
+        mapCore.fitDefaultBounds();
+      }
     }
   }
 
@@ -1418,6 +2112,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       setSubkategoriFilter(e.target.value);
     });
 
+    document.getElementById('master-subkat-filter')?.addEventListener('change', (e) => {
+      setSubkategoriFilter(e.target.value);
+    });
+
     document.getElementById('kecamatan-filter')?.addEventListener('change', (e) => {
       setKecamatanFilter(e.target.value, true);
     });
@@ -1428,7 +2126,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     document.getElementById('reset-filters-btn')?.addEventListener('click', () => {
       resetAllFilters(true);
-      showToast('Semua filter telah direset.', 'info');
+      showToast('Semua 100 objek kembali ditampilkan.', 'info');
+    });
+
+    document.getElementById('drawer-reset-all-btn')?.addEventListener('click', () => {
+      resetAllFilters(true);
+      showToast('Semua 100 objek kembali ditampilkan.', 'info');
     });
 
     document.getElementById('master-reset-btn')?.addEventListener('click', () => {
@@ -1591,6 +2294,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('export-csv-btn')?.addEventListener('click', () => {
       const { features, context } = getExportPayload();
       exportToCSV(features, context, showToast);
+    });
+
+    document.getElementById('export-geojson-btn')?.addEventListener('click', () => {
+      const { features, context } = getExportPayload();
+      exportToGeoJSON(features, context, showToast);
     });
 
     document.getElementById('export-pdf-btn')?.addEventListener('click', () => {

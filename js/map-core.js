@@ -7,6 +7,12 @@
  */
 
 import { CONFIG, normalizeKategori, normalizeKecamatan } from './config.js';
+import {
+  buildCategoryPinHTML,
+  getCategoryVisual,
+  getLocationImageInfo,
+  getLegendIconItems,
+} from './category-visuals.js';
 
 export function escapeHTML(value) {
   if (value === null || value === undefined) return '';
@@ -115,11 +121,26 @@ export function buildPopupHTML(feature, originPoint = null) {
     `;
   }
 
+  const vis = getCategoryVisual(kategori, p.SUB_KAT);
+  const imgInfo = getLocationImageInfo(feature);
+
   return `
     <div class="popup-card">
-      <div class="popup-header ${isSekolah ? 'sekolah' : 'pariwisata'}">
+      <div class="popup-media-banner" style="--pin-bg:${vis.color};">
+        ${
+          imgInfo.url
+            ? `<img class="popup-media-img" src="${escapeHTML(imgInfo.url)}" alt="${nama}" loading="lazy" referrerpolicy="no-referrer" data-fallback-src="${escapeHTML(imgInfo.fallbackUrl || '')}">`
+            : ''
+        }
+        <div class="popup-media-scrim" aria-hidden="true"></div>
+        <span class="popup-media-caption mono-text">${escapeHTML(imgInfo.caption)}</span>
+      </div>
+      <div class="popup-header ${isSekolah ? 'sekolah' : 'pariwisata'}" style="border-top-color:${vis.color};">
         <div class="popup-badges">
-          <span class="popup-badge"><span class="dot ${isSekolah ? 'dot-sekolah' : 'dot-pariwisata'}"></span> ${escapeHTML(kategori)}</span>
+          <span class="popup-badge" style="border-color:${vis.color}33;color:${vis.color};">
+            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${vis.iconSvg}</svg>
+            ${escapeHTML(kategori)}
+          </span>
           <span class="popup-badge">${subKat}</span>
           <span class="popup-id-code mono-text">${id}</span>
         </div>
@@ -173,6 +194,10 @@ export function createMapCore(options = {}) {
     onBufferRequest = () => {},
     onDetailRequest = () => {},
     onGeolocationSuccess = () => {},
+    onShareRequest = () => {},
+    onMeasureChange = () => {},
+    onMarkerHover = () => {},
+    onMarkerLeave = () => {},
     onToast = () => {},
   } = options;
 
@@ -232,8 +257,10 @@ export function createMapCore(options = {}) {
   const kabupatenLayer = L.layerGroup().addTo(map);
   const kecamatanLayer = L.layerGroup().addTo(map);
   const objekHostLayer = L.layerGroup().addTo(map);
+  const heatLayerGroup = L.layerGroup();
   const bufferLayer = L.layerGroup().addTo(map);
   const nearestLayer = L.layerGroup().addTo(map);
+  const measureLayer = L.layerGroup().addTo(map);
   const userLayer = L.layerGroup().addTo(map);
 
   const clusterGroup = L.markerClusterGroup({
@@ -265,6 +292,10 @@ export function createMapCore(options = {}) {
   const plainLayerGroup = L.layerGroup();
 
   let clusteringEnabled = true;
+  let heatmapEnabled = false;
+  let measureActive = false;
+  let measureMode = 'distance';
+  let measurePoints = [];
   let currentFeatures = [];
   let defaultBounds = null;
   let userLocation = null;
@@ -273,10 +304,13 @@ export function createMapCore(options = {}) {
   let legendMinimized = window.matchMedia('(max-width: 768px)').matches;
   const markerIndex = new Map();
   const kecamatanBoundsIndex = new Map();
+  const islandBoundsIndex = new Map();
 
-  // 4. Custom Right-Side Map Toolbar (Lokasi Saya, Reset View Sitaro, Fullscreen)
+  // 4. Custom Right-Side Map Toolbar (Lokasi Saya, Reset, Ukur, Heatmap, Bagikan, Fullscreen)
   // Ditempatkan di atas Layer Control agar tidak pernah terdorong saat Layer Control dibuka
   let locateBtnEl = null;
+  let measureBtnEl = null;
+  let heatBtnEl = null;
   let fullscreenBtnEl = null;
 
   const CustomToolbar = L.Control.extend({
@@ -301,9 +335,35 @@ export function createMapCore(options = {}) {
       fitBtn.setAttribute('aria-label', 'Reset Tampilan Sitaro');
       fitBtn.innerHTML = '<i data-lucide="scan" class="icon-sm"></i>';
       fitBtn.addEventListener('click', () => {
-        fitDefaultBounds();
+        fitToIslandCluster('all');
         onToast('Tampilan peta dikembalikan ke seluruh wilayah Sitaro.', 'info');
       });
+
+      measureBtnEl = L.DomUtil.create('button', 'map-tool-btn', container);
+      measureBtnEl.type = 'button';
+      measureBtnEl.id = 'map-measure-btn';
+      measureBtnEl.title = 'Alat Ukur Jarak & Luas';
+      measureBtnEl.setAttribute('aria-label', 'Alat Ukur Jarak dan Luas');
+      measureBtnEl.setAttribute('aria-pressed', 'false');
+      measureBtnEl.innerHTML = '<i data-lucide="ruler" class="icon-sm"></i>';
+      measureBtnEl.addEventListener('click', () => setMeasureActive(!measureActive));
+
+      heatBtnEl = L.DomUtil.create('button', 'map-tool-btn', container);
+      heatBtnEl.type = 'button';
+      heatBtnEl.id = 'map-heat-btn';
+      heatBtnEl.title = 'Layer Heatmap Kepadatan';
+      heatBtnEl.setAttribute('aria-label', 'Aktifkan Heatmap Kepadatan');
+      heatBtnEl.setAttribute('aria-pressed', 'false');
+      heatBtnEl.innerHTML = '<i data-lucide="flame" class="icon-sm"></i>';
+      heatBtnEl.addEventListener('click', () => setHeatmap(!heatmapEnabled));
+
+      const shareBtn = L.DomUtil.create('button', 'map-tool-btn', container);
+      shareBtn.type = 'button';
+      shareBtn.id = 'map-share-btn';
+      shareBtn.title = 'Salin Tautan Kondisi Peta';
+      shareBtn.setAttribute('aria-label', 'Salin Tautan Kondisi Peta');
+      shareBtn.innerHTML = '<i data-lucide="share-2" class="icon-sm"></i>';
+      shareBtn.addEventListener('click', () => onShareRequest());
 
       fullscreenBtnEl = L.DomUtil.create('button', 'map-tool-btn', container);
       fullscreenBtnEl.type = 'button';
@@ -321,6 +381,7 @@ export function createMapCore(options = {}) {
   // 5. Layer Control (collapsed: true agar sisi kanan peta tetap lega)
   const overlayControlMap = {
     'Objek Sekolah & Pariwisata': objekHostLayer,
+    'Heatmap Kepadatan': heatLayerGroup,
     'Batas Kecamatan': kecamatanLayer,
     'Batas Kabupaten': kabupatenLayer,
     'Analisis Buffer': bufferLayer,
@@ -332,12 +393,90 @@ export function createMapCore(options = {}) {
     collapsed: true,
   }).addTo(map);
 
+  // Sinkronisasi tombol Heatmap saat diaktifkan/dimatikan lewat Layer Control
+  map.on('overlayadd', (e) => {
+    if (e.layer === heatLayerGroup) {
+      heatmapEnabled = true;
+      rebuildHeatmapLayer();
+      syncHeatmapButtonUI();
+    }
+  });
+  map.on('overlayremove', (e) => {
+    if (e.layer === heatLayerGroup) {
+      heatmapEnabled = false;
+      syncHeatmapButtonUI();
+    }
+  });
+
   // Pastikan Layer Control otomatis menutup saat pengguna mengklik area peta
-  map.on('click', () => {
+  map.on('click', (e) => {
     if (typeof layerControl.collapse === 'function') {
       layerControl.collapse();
     }
+    if (measureActive && e?.latlng) {
+      measurePoints.push({ lat: e.latlng.lat, lng: e.latlng.lng });
+      renderMeasureOverlay();
+    }
   });
+
+  // 5B. Live Cursor Coordinates, Zoom & Metric Scale HUD
+  function formatLatLngIndo(lat, lng) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return '-';
+    const latHem = lat >= 0 ? 'LU' : 'LS';
+    const lngHem = lng >= 0 ? 'BT' : 'BB';
+    return `${Math.abs(lat).toFixed(5)}° ${latHem}, ${Math.abs(lng).toFixed(5)}° ${lngHem}`;
+  }
+
+  function formatMetricScale(lat, zoom) {
+    if (!Number.isFinite(lat) || !Number.isFinite(zoom)) return '-';
+    const metersPerPx = (156543.03392 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, zoom);
+    const rawMeters = Math.max(1, metersPerPx * 80);
+    const steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000];
+    let chosen = steps[steps.length - 1];
+    for (let i = 0; i < steps.length; i += 1) {
+      if (steps[i] >= rawMeters * 0.72) {
+        chosen = steps[i];
+        break;
+      }
+    }
+    return chosen >= 1000 ? `${chosen / 1000} km` : `${chosen} m`;
+  }
+
+  function updateCoordAndScaleHUD(hoverLatLng = null) {
+    const coordEl = document.getElementById('map-cursor-coords');
+    const zoomEl = document.getElementById('map-zoom-badge');
+    const scaleEl = document.getElementById('map-scale-readout');
+    const center = typeof map.getCenter === 'function' ? map.getCenter() : { lat: CONFIG.MAP.CENTER[0], lng: CONFIG.MAP.CENTER[1] };
+    const zoom = typeof map.getZoom === 'function' ? map.getZoom() : CONFIG.MAP.ZOOM;
+    const target = hoverLatLng || center;
+
+    if (coordEl && target) coordEl.textContent = formatLatLngIndo(target.lat, target.lng);
+    if (zoomEl) zoomEl.textContent = `Z${Math.round(zoom)}`;
+    if (scaleEl && center) scaleEl.textContent = formatMetricScale(center.lat, zoom);
+  }
+
+  map.on('mousemove', (e) => {
+    if (e?.latlng) updateCoordAndScaleHUD(e.latlng);
+  });
+  map.on('zoomend moveend', () => updateCoordAndScaleHUD(null));
+  map.on('movestart zoomstart', () => onMarkerLeave());
+  updateCoordAndScaleHUD(null);
+
+  function updateHUDFromExternal(cam) {
+    if (!cam) return;
+    const coordEl = document.getElementById('map-cursor-coords');
+    const zoomEl = document.getElementById('map-zoom-badge');
+    const scaleEl = document.getElementById('map-scale-readout');
+    if (coordEl && Number.isFinite(cam.lat) && Number.isFinite(cam.lng)) {
+      coordEl.textContent = formatLatLngIndo(cam.lat, cam.lng);
+    }
+    if (zoomEl && Number.isFinite(cam.zoom)) {
+      zoomEl.textContent = `Z${Math.round(cam.zoom)}`;
+    }
+    if (scaleEl && Number.isFinite(cam.centerLat) && Number.isFinite(cam.zoom)) {
+      scaleEl.textContent = formatMetricScale(cam.centerLat, cam.zoom);
+    }
+  }
 
   function clearResidualDarkLayerNodes(activeKey) {
     const mapContainer = map.getContainer();
@@ -445,6 +584,19 @@ export function createMapCore(options = {}) {
       `;
     }
 
+    const legendIconsHtml = getLegendIconItems()
+      .map(
+        (item) => `
+          <div class="legend-icon-item">
+            <span class="legend-pin-swatch" style="background-color:${item.color};">
+              <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${item.iconSvg}</svg>
+            </span>
+            <span>${escapeHTML(item.title)}</span>
+          </div>
+        `
+      )
+      .join('');
+
     legendEl.innerHTML = `
       <div class="legend-header-row">
         <h4>Legenda Peta</h4>
@@ -453,21 +605,16 @@ export function createMapCore(options = {}) {
         </button>
       </div>
       <div class="legend-content">
-        <div class="legend-item">
-          <span class="legend-dot" style="background-color: ${CONFIG.COLORS.SEKOLAH};"></span>
-          <span>Fasilitas Sekolah</span>
-        </div>
-        <div class="legend-item">
-          <span class="legend-dot" style="background-color: ${CONFIG.COLORS.PARIWISATA};"></span>
-          <span>Objek Pariwisata</span>
-        </div>
-        <div class="legend-item">
-          <span class="legend-line" style="border-top: 2px dashed #475569;"></span>
-          <span>Batas Kecamatan</span>
-        </div>
-        <div class="legend-item">
-          <span class="legend-line" style="background-color: #163A5F;"></span>
-          <span>Batas Kabupaten</span>
+        <div class="legend-icon-grid">${legendIconsHtml}</div>
+        <div class="legend-boundary-group">
+          <div class="legend-item">
+            <span class="legend-line" style="border-top: 2px dashed #475569;"></span>
+            <span>Batas Kecamatan</span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-line" style="background-color: #163A5F;"></span>
+            <span>Batas Kabupaten</span>
+          </div>
         </div>
         ${choroplethSection}
       </div>
@@ -479,10 +626,22 @@ export function createMapCore(options = {}) {
     });
   }
 
-  // 7. Delegasi Klik Tombol di Popup (Anti-XSS tanpa inline onclick)
+  // 7. Delegasi Klik Tombol di Popup (Anti-XSS tanpa inline onclick + image fallback)
   map.on('popupopen', (e) => {
+    onMarkerLeave();
     const popupNode = e.popup.getElement();
     if (!popupNode) return;
+    const imgEl = popupNode.querySelector('.popup-media-img');
+    if (imgEl) {
+      imgEl.addEventListener('error', () => {
+        const fb = imgEl.getAttribute('data-fallback-src');
+        if (fb && imgEl.src !== fb) {
+          imgEl.src = fb;
+        } else {
+          imgEl.style.display = 'none';
+        }
+      });
+    }
     popupNode.querySelector('[data-detail-id]')?.addEventListener('click', (ev) => {
       const featureId = ev.currentTarget.getAttribute('data-detail-id');
       if (featureId) onDetailRequest(featureId);
@@ -629,12 +788,251 @@ export function createMapCore(options = {}) {
 
   function indexKecamatanBounds(geojson) {
     kecamatanBoundsIndex.clear();
+    islandBoundsIndex.clear();
     if (!geojson || !Array.isArray(geojson.features)) return;
     geojson.features.forEach((feat) => {
       const name = normalizeKecamatan(feat.properties?.NAMOBJ || feat.properties?.KECAMATAN);
       const b = L.geoJSON(feat).getBounds();
-      if (b.isValid()) kecamatanBoundsIndex.set(name, b);
+      if (!b.isValid()) return;
+      kecamatanBoundsIndex.set(name, b);
+
+      const lower = name.toLowerCase();
+      let islandKey = null;
+      if (lower.startsWith('siau')) islandKey = 'siau';
+      else if (lower.startsWith('tagulandang')) islandKey = 'tagulandang';
+      else if (lower.startsWith('biaro')) islandKey = 'biaro';
+
+      if (islandKey) {
+        const existing = islandBoundsIndex.get(islandKey);
+        if (!existing) {
+          islandBoundsIndex.set(islandKey, L.latLngBounds(b.getSouthWest(), b.getNorthEast()));
+        } else {
+          existing.extend(b);
+        }
+      }
     });
+  }
+
+  function syncIslandJumpUI(activeIsland) {
+    document.querySelectorAll('.island-jump-btn[data-island]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.island === activeIsland);
+    });
+  }
+
+  function fitToIslandCluster(islandKey = 'all') {
+    const key = ['all', 'siau', 'tagulandang', 'biaro'].includes(islandKey) ? islandKey : 'all';
+    syncIslandJumpUI(key);
+
+    if (key === 'all') {
+      return fitDefaultBounds({ padding: [45, 45], maxZoom: 10, animate: true });
+    }
+
+    const bounds = islandBoundsIndex.get(key);
+    if (bounds && bounds.isValid()) {
+      map.fitBounds(bounds, { ...getAdaptiveFitOptions(), maxZoom: 13 });
+      return true;
+    }
+
+    const fallbackCenters = {
+      siau: [[2.735, 125.415], 12],
+      tagulandang: [[2.355, 125.415], 12],
+      biaro: [[2.105, 125.375], 13],
+    };
+    const fb = fallbackCenters[key];
+    if (fb) map.flyTo(fb[0], fb[1], { duration: 0.75 });
+    return true;
+  }
+
+  // =========================================================================
+  // HEATMAP KEPADATAN SPASIAL (leaflet.heat)
+  // =========================================================================
+  function syncHeatmapButtonUI() {
+    if (!heatBtnEl) return;
+    heatBtnEl.classList.toggle('active', heatmapEnabled);
+    heatBtnEl.setAttribute('aria-pressed', String(heatmapEnabled));
+  }
+
+  function rebuildHeatmapLayer() {
+    heatLayerGroup.clearLayers();
+    if (typeof L.heatLayer !== 'function') return;
+
+    const heatPoints = currentFeatures
+      .filter((f) => Array.isArray(f?.geometry?.coordinates) && f.geometry.coordinates.length >= 2)
+      .map((f) => [f.geometry.coordinates[1], f.geometry.coordinates[0], 0.85]);
+
+    if (!heatPoints.length) return;
+
+    L.heatLayer(heatPoints, {
+      radius: 26,
+      blur: 20,
+      maxZoom: 15,
+      minOpacity: 0.35,
+      gradient: { 0.2: '#2563EB', 0.5: '#0EA5E9', 0.78: '#F59E0B', 1.0: '#DC2626' },
+    }).addTo(heatLayerGroup);
+  }
+
+  function setHeatmap(enabled) {
+    const next = Boolean(enabled);
+    if (next && typeof L.heatLayer !== 'function') {
+      onToast('Pustaka Heatmap (leaflet.heat) belum termuat. Periksa koneksi internet.', 'warning');
+      return false;
+    }
+    heatmapEnabled = next;
+    if (heatmapEnabled) {
+      rebuildHeatmapLayer();
+      if (!map.hasLayer(heatLayerGroup)) heatLayerGroup.addTo(map);
+    } else if (map.hasLayer(heatLayerGroup)) {
+      map.removeLayer(heatLayerGroup);
+    }
+    syncHeatmapButtonUI();
+    if (typeof layerControl._update === 'function') layerControl._update();
+    return true;
+  }
+
+  // =========================================================================
+  // ALAT UKUR JARAK & LUAS INTERAKTIF (Turf.js)
+  // =========================================================================
+  function formatAreaIndo(areaSqM) {
+    if (!Number.isFinite(areaSqM) || areaSqM <= 0) return '0 m²';
+    if (areaSqM >= 1_000_000) return `${(areaSqM / 1_000_000).toFixed(2)} km²`;
+    if (areaSqM >= 10_000) return `${(areaSqM / 10_000).toFixed(2)} ha`;
+    return `${Math.round(areaSqM).toLocaleString('id-ID')} m²`;
+  }
+
+  function calcMeasureDistanceKm(pts) {
+    if (pts.length < 2) return 0;
+    if (typeof window.turf !== 'undefined') {
+      const line = window.turf.lineString(pts.map((p) => [p.lng, p.lat]));
+      return window.turf.length(line, { units: 'kilometers' });
+    }
+    let total = 0;
+    for (let i = 1; i < pts.length; i += 1) {
+      total += L.latLng(pts[i - 1].lat, pts[i - 1].lng).distanceTo(L.latLng(pts[i].lat, pts[i].lng)) / 1000;
+    }
+    return total;
+  }
+
+  function calcMeasureAreaSqM(pts) {
+    if (pts.length < 3 || typeof window.turf === 'undefined') return 0;
+    const ring = [...pts.map((p) => [p.lng, p.lat]), [pts[0].lng, pts[0].lat]];
+    return window.turf.area(window.turf.polygon([ring]));
+  }
+
+  function renderMeasureOverlay() {
+    measureLayer.clearLayers();
+    const readoutEl = document.getElementById('measure-readout');
+    const undoBtn = document.getElementById('measure-undo-btn');
+    if (undoBtn) undoBtn.disabled = measurePoints.length === 0;
+
+    if (!measurePoints.length) {
+      if (readoutEl) {
+        readoutEl.textContent = measureMode === 'area'
+          ? 'Klik minimal 3 titik di peta untuk mengukur luas'
+          : 'Klik 2+ titik di peta untuk mengukur jarak';
+      }
+      return;
+    }
+
+    const latlngs = measurePoints.map((p) => [p.lat, p.lng]);
+
+    if (measureMode === 'area' && latlngs.length >= 3) {
+      L.polygon(latlngs, {
+        color: '#1D5BB3',
+        weight: 2.5,
+        dashArray: '6, 5',
+        fillColor: '#1D5BB3',
+        fillOpacity: 0.2,
+      }).addTo(measureLayer);
+    } else if (latlngs.length >= 2) {
+      L.polyline(latlngs, {
+        color: '#1D5BB3',
+        weight: 3,
+        dashArray: '7, 5',
+      }).addTo(measureLayer);
+    }
+
+    measurePoints.forEach((pt, idx) => {
+      const vMarker = L.circleMarker([pt.lat, pt.lng], {
+        radius: idx === measurePoints.length - 1 ? 6 : 4.5,
+        color: '#FFFFFF',
+        weight: 2,
+        fillColor: '#1D5BB3',
+        fillOpacity: 1,
+      }).addTo(measureLayer);
+
+      if (idx > 0) {
+        const segKm = calcMeasureDistanceKm([measurePoints[idx - 1], pt]);
+        const midLat = (measurePoints[idx - 1].lat + pt.lat) / 2;
+        const midLng = (measurePoints[idx - 1].lng + pt.lng) / 2;
+        L.marker([midLat, midLng], {
+          interactive: false,
+          icon: L.divIcon({
+            className: 'measure-seg-badge-wrap',
+            html: `<span class="measure-seg-badge mono-text tabular">${escapeHTML(formatDistance(segKm))}</span>`,
+            iconSize: [0, 0],
+          }),
+        }).addTo(measureLayer);
+      }
+      if (idx === measurePoints.length - 1) vMarker.bringToFront();
+    });
+
+    if (readoutEl) {
+      if (measureMode === 'area') {
+        if (measurePoints.length < 3) {
+          readoutEl.textContent = `${measurePoints.length} titik — tambah ${3 - measurePoints.length} titik lagi untuk luas`;
+        } else {
+          const areaSqM = calcMeasureAreaSqM(measurePoints);
+          const perimKm = calcMeasureDistanceKm([...measurePoints, measurePoints[0]]);
+          readoutEl.textContent = `Luas: ${formatAreaIndo(areaSqM)} • Keliling: ${formatDistance(perimKm)}`;
+        }
+      } else if (measurePoints.length < 2) {
+        readoutEl.textContent = '1 titik — klik titik berikutnya untuk ukur jarak';
+      } else {
+        const distKm = calcMeasureDistanceKm(measurePoints);
+        readoutEl.textContent = `Total Jarak: ${formatDistance(distKm)} (${measurePoints.length} titik)`;
+      }
+    }
+  }
+
+  function setMeasureActive(active) {
+    measureActive = Boolean(active);
+    const barEl = document.getElementById('measure-bar');
+    barEl?.classList.toggle('hidden', !measureActive);
+    mapEl?.classList.toggle('picking-point', measureActive);
+    if (measureBtnEl) {
+      measureBtnEl.classList.toggle('active', measureActive);
+      measureBtnEl.setAttribute('aria-pressed', String(measureActive));
+    }
+    if (!measureActive) {
+      measurePoints = [];
+      measureLayer.clearLayers();
+    } else {
+      renderMeasureOverlay();
+    }
+    onMeasureChange(measureActive);
+  }
+
+  function setMeasureMode(mode) {
+    measureMode = mode === 'area' ? 'area' : 'distance';
+    document.querySelectorAll('.measure-mode-btn[data-measure-mode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.measureMode === measureMode);
+    });
+    renderMeasureOverlay();
+  }
+
+  function undoMeasurePoint() {
+    if (!measurePoints.length) return;
+    measurePoints.pop();
+    renderMeasureOverlay();
+  }
+
+  function clearMeasure() {
+    measurePoints = [];
+    renderMeasureOverlay();
+  }
+
+  function isMeasureActive() {
+    return measureActive;
   }
 
   function renderKecamatanBase(geojson, isDark = false, onKecClick = null) {
@@ -686,19 +1084,20 @@ export function createMapCore(options = {}) {
     const coords = feature.geometry.coordinates;
     const latlng = [coords[1], coords[0]];
     const kategori = normalizeKategori(feature.properties?.KATEGORI);
-    const isSekolah = kategori === 'Sekolah';
+    const subKat = String(feature.properties?.SUB_KAT || '');
 
     const icon = L.divIcon({
-      className: 'custom-pin-wrapper',
-      html: `<div class="custom-pin ${isSekolah ? 'pin-sekolah' : 'pin-pariwisata'}"></div>`,
-      iconSize: [18, 18],
-      iconAnchor: [9, 9],
-      popupAnchor: [0, -10],
+      className: 'cat-pin-wrapper',
+      html: buildCategoryPinHTML(kategori, subKat),
+      iconSize: [30, 36],
+      iconAnchor: [15, 34],
+      popupAnchor: [0, -34],
     });
 
     const marker = L.marker(latlng, {
       icon,
       sitaroCategory: kategori,
+      sitaroSubKat: subKat,
       sitaroId: feature.properties?.ID || '',
     });
 
@@ -709,10 +1108,21 @@ export function createMapCore(options = {}) {
       autoPanPaddingTopLeft: L.point(24, 48),
       autoPanPaddingBottomRight: L.point(24, 36),
     });
-    marker.bindTooltip(escapeHTML(feature.properties?.NAMA_OBJEK || ''), {
-      direction: 'top',
-      offset: [0, -10],
-      className: 'sitaro-tooltip',
+
+    marker.on('mouseover', () => {
+      if (marker.isPopupOpen?.()) return;
+      const pt = typeof map.latLngToContainerPoint === 'function'
+        ? map.latLngToContainerPoint(marker.getLatLng())
+        : { x: 240, y: 200 };
+      onMarkerHover(feature, { x: pt.x, y: pt.y - 30 });
+    });
+
+    marker.on('mouseout', () => {
+      onMarkerLeave();
+    });
+
+    marker.on('click', () => {
+      onMarkerLeave();
     });
 
     return marker;
@@ -763,6 +1173,10 @@ export function createMapCore(options = {}) {
     } else {
       markers.forEach((m) => plainLayerGroup.addLayer(m));
       objekHostLayer.addLayer(plainLayerGroup);
+    }
+
+    if (heatmapEnabled) {
+      rebuildHeatmapLayer();
     }
   }
 
@@ -936,8 +1350,10 @@ export function createMapCore(options = {}) {
       kabupatenLayer,
       kecamatanLayer,
       objekHostLayer,
+      heatLayerGroup,
       bufferLayer,
       nearestLayer,
+      measureLayer,
       userLayer,
     },
     markerIndex,
@@ -948,8 +1364,15 @@ export function createMapCore(options = {}) {
     renderKabupaten,
     renderKecamatanBase,
     fitToKecamatanPolygon,
+    fitToIslandCluster,
     renderMarkers,
     setClustering,
+    setHeatmap,
+    setMeasureActive,
+    setMeasureMode,
+    undoMeasurePoint,
+    clearMeasure,
+    isMeasureActive,
     focusFeature,
     fitToGeoJSON,
     fitBoundsAdaptive,
@@ -963,6 +1386,7 @@ export function createMapCore(options = {}) {
     bringAnalysisLayersToFront,
     toggleFullscreen,
     updateLegendChoropleth: renderLegendHTML,
+    updateHUDFromExternal,
     invalidateSize,
   };
 }

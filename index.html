@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="id" data-theme="light">
-<head>
+<head>  
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>WebGIS Sitaro — Portal Geospasial Sekolah &amp; Pariwisata Kepulauan Sitaro</title>
@@ -12,7 +12,7 @@
   <!-- Google Fonts: Plus Jakarta Sans (Display/KPI), Inter (UI/Body), & JetBrains Mono (Coordinates/IDs) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 
   <!-- Leaflet 1.9.4 CSS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
@@ -20,6 +20,9 @@
   <!-- Leaflet MarkerCluster 1.5.3 CSS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="">
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" crossorigin="">
+
+  <!-- MapLibre GL JS v5 CSS (3D Spherical Globe Engine) -->
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.0.0/dist/maplibre-gl.css" crossorigin="">
 
   <!-- Professional Design System Stylesheet (Relative Path for GitHub Pages) -->
   <link rel="stylesheet" href="css/style.css">
@@ -122,6 +125,10 @@
               <button type="button" class="btn-hero-primary" data-page="map">
                 <span>Buka Peta Interaktif</span>
                 <span aria-hidden="true">&rarr;</span>
+              </button>
+              <button type="button" class="btn-hero-glass" id="hero-open-globe-btn">
+                <i data-lucide="globe" class="icon-sm" aria-hidden="true"></i>
+                <span>Mode 3D Globe</span>
               </button>
               <button type="button" class="btn-hero-glass" data-page="dashboard">
                 <span>Lihat Statistik</span>
@@ -316,7 +323,7 @@
     <section class="page-view page-map-workspace hidden" id="map-workspace" aria-label="Ruang Kerja Peta Interaktif">
 
       <!-- ================================================================
-           HALAMAN 1: DOCKED SLIM UTILITY SUB-BAR (54px, 1 Baris Lurus Desktop)
+           HALAMAN 1: CLEAN 1-ROW SEARCH + CLICK/PULL FILTER TRAY (SEMUA LAYAR)
            ================================================================ -->
       <div class="map-top-bar" id="map-top-bar" role="region" aria-label="Bilah Pencarian dan Filter Peta">
         <!-- Input Pencarian -->
@@ -325,7 +332,7 @@
           <input
             type="search"
             id="search-input"
-            placeholder="Cari sekolah, wisata, desa..."
+            placeholder="Cari nama sekolah, wisata, desa, atau kecamatan..."
             autocomplete="off"
           >
           <button type="button" class="search-clear-btn hidden" id="search-clear-btn" aria-label="Hapus pencarian">
@@ -333,58 +340,93 @@
           </button>
         </div>
 
-        <!-- Tombol Filter Khusus Tablet/Mobile (< 1100px) -->
-        <button type="button" class="top-bar-mobile-filter-btn" id="mobile-filter-toggle-btn" aria-expanded="false" aria-controls="top-bar-filters-group">
-          <i data-lucide="sliders-horizontal" class="icon-sm"></i>
-          <span>Filter</span>
+        <!-- Tombol Filter Ikon Saja Sejajar Kolom Pencarian (Klik atau Tarik ke Bawah) -->
+        <button type="button" class="filter-trigger-btn" id="mobile-filter-toggle-btn" aria-expanded="false" aria-controls="top-bar-filters-group" aria-label="Filter Data" title="Filter Data (Klik atau tarik ke bawah)">
+          <svg class="filter-funnel-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+          </svg>
+          <span class="filter-count-badge hidden tabular" id="map-filter-badge">0</span>
         </button>
 
-        <!-- Grup Kontrol Filter (1 Baris Sejajar >= 1100px, Popover < 1100px) -->
-        <div class="top-bar-filters-group" id="top-bar-filters-group">
-          <div class="top-cat-pills" role="group" aria-label="Filter Kategori">
-            <button type="button" class="top-cat-btn active" data-category="Semua">Semua</button>
-            <button type="button" class="top-cat-btn cat-sekolah" data-category="Sekolah">Sekolah</button>
-            <button type="button" class="top-cat-btn cat-pariwisata" data-category="Pariwisata">Pariwisata</button>
-          </div>
-
-          <div class="select-wrap top-select-subkat">
-            <select id="subkat-filter" class="form-select top-bar-select" aria-label="Filter Subkategori">
-              <option value="Semua">Semua Subkategori</option>
-            </select>
-            <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
-          </div>
-
-          <div class="select-wrap top-select-kec">
-            <select id="kecamatan-filter" class="form-select top-bar-select" aria-label="Filter Kecamatan">
-              <option value="Semua">Semua Kecamatan</option>
-            </select>
-            <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
-          </div>
-
-          <button type="button" class="top-cluster-btn active" id="cluster-toggle-btn" aria-pressed="true" title="Aktifkan atau nonaktifkan Marker Clustering">
-            <span class="cluster-dot" aria-hidden="true"></span>
-            <span>Cluster</span>
-          </button>
-
-          <button type="button" class="top-reset-btn hidden" id="reset-filters-btn" title="Reset semua filter">
-            <i data-lucide="rotate-ccw" class="icon-xs"></i>
-            <span>Reset</span>
-          </button>
-        </div>
+        <button type="button" class="top-reset-btn hidden" id="reset-filters-btn" title="Reset semua filter">
+          <i data-lucide="rotate-ccw" class="icon-xs"></i>
+          <span>Reset</span>
+        </button>
 
         <!-- Tombol Toggle Daftar Lokasi (Rata Kanan, Selalu 1 Baris) -->
         <button type="button" class="top-list-toggle-btn" id="location-drawer-toggle-btn" aria-expanded="false" aria-controls="location-drawer">
           <i data-lucide="list" class="icon-sm"></i>
           <span id="location-drawer-btn-label" class="tabular">Daftar Lokasi (0)</span>
         </button>
+
+        <!-- Handle Tarik Minimalis di Tepi Bawah Bilah (Klik / Tarik ke Bawah) -->
+        <button type="button" class="filter-pull-tab" id="map-filter-pull-handle" aria-label="Tarik ke bawah atau klik untuk membuka panel filter" title="Tarik ke bawah atau klik untuk membuka Filter">
+          <span class="filter-pull-grip" aria-hidden="true"></span>
+        </button>
+
+        <!-- Panel Filter Tarik / Klik (Overlay Bersih di Bawah Bilah Pencarian) -->
+        <div class="top-bar-filters-group filter-tray-panel" id="top-bar-filters-group" aria-hidden="true">
+          <div class="filter-tray-inner">
+            <div class="filter-field-block">
+              <span class="filter-field-label">Kategori</span>
+              <div class="top-cat-pills" role="group" aria-label="Filter Kategori">
+                <button type="button" class="top-cat-btn active" data-category="Semua">Semua</button>
+                <button type="button" class="top-cat-btn cat-sekolah" data-category="Sekolah">Sekolah</button>
+                <button type="button" class="top-cat-btn cat-pariwisata" data-category="Pariwisata">Pariwisata</button>
+              </div>
+            </div>
+
+            <div class="filter-field-block">
+              <label class="filter-field-label" for="subkat-filter">Subkategori</label>
+              <div class="select-wrap top-select-subkat">
+                <select id="subkat-filter" class="form-select top-bar-select" aria-label="Filter Subkategori">
+                  <option value="Semua">Semua Subkategori</option>
+                </select>
+                <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
+              </div>
+            </div>
+
+            <div class="filter-field-block">
+              <label class="filter-field-label" for="kecamatan-filter">Kecamatan</label>
+              <div class="select-wrap top-select-kec">
+                <select id="kecamatan-filter" class="form-select top-bar-select" aria-label="Filter Kecamatan">
+                  <option value="Semua">Semua Kecamatan</option>
+                </select>
+                <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
+              </div>
+            </div>
+
+            <div class="filter-field-block filter-field-cluster" id="cluster-filter-block">
+              <span class="filter-field-label">Klaster 2D</span>
+              <button type="button" class="top-cluster-btn active" id="cluster-toggle-btn" aria-pressed="true" title="Aktifkan atau nonaktifkan Marker Clustering">
+                <span class="cluster-dot" aria-hidden="true"></span>
+                <span>Cluster</span>
+              </button>
+            </div>
+
+            <div class="filter-tray-actions">
+              <button type="button" class="btn btn-primary filter-done-btn" id="map-filter-done-btn">Selesai</button>
+            </div>
+          </div>
+
+          <button type="button" class="filter-tray-grabber" id="map-filter-tray-grabber" aria-label="Tarik ke atas atau klik untuk menutup panel filter" title="Tarik ke atas atau klik untuk menutup Filter">
+            <span class="filter-pull-grip" aria-hidden="true"></span>
+          </button>
+        </div>
       </div>
 
       <!-- ================================================================
            MAP CANVAS STAGE (Otomatis Mengisi calc(100vh - 64px - 54px) / Penuh)
            ================================================================ -->
       <div class="map-canvas-stage" id="map-canvas-stage">
-        <!-- Edge-to-Edge Full-Height Leaflet Canvas -->
+        <!-- Edge-to-Edge Full-Height Leaflet 2D Canvas -->
         <div id="map" role="application" aria-label="Peta Interaktif Sekolah dan Pariwisata Kepulauan Sitaro"></div>
+
+        <!-- True WebGL 3D Spherical Globe Canvas (MapLibre GL JS v5) -->
+        <div id="globe-map" class="globe-canvas hidden" role="application" aria-label="Peta Globe 3D Kepulauan Sitaro"></div>
+
+        <!-- Rich Floating Hover Pop-Up Card (Foto Lokasi + Info Lengkap untuk 2D & 3D) -->
+        <div id="map-hover-card" class="map-hover-card hidden" role="tooltip" aria-live="polite"></div>
 
         <!-- DEDICATED COLLAPSIBLE LOCATION DRAWER (Default: TERTUTUP, 370px) -->
         <aside class="location-drawer drawer-collapsed" id="location-drawer" aria-label="Daftar Lokasi Peta">
@@ -396,6 +438,11 @@
             <button type="button" class="panel-close-btn" id="location-drawer-close-btn" title="Tutup Daftar Lokasi" aria-label="Tutup Daftar Lokasi">
               <i data-lucide="x" class="icon-sm"></i>
             </button>
+          </div>
+
+          <div class="drawer-active-filter-bar hidden" id="drawer-active-filter-bar" role="status">
+            <span class="drawer-active-filter-text" id="drawer-active-filter-text">Filter aktif</span>
+            <button type="button" class="drawer-reset-all-btn" id="drawer-reset-all-btn">Tampilkan Semua</button>
           </div>
 
           <div class="location-drawer-body">
@@ -429,6 +476,64 @@
           <button type="button" class="map-status-close-btn" id="map-status-close-btn" title="Hapus dan bersihkan layer analisis aktif" aria-label="Tutup dan bersihkan analisis aktif">
             <i data-lucide="x" class="icon-xs"></i>
           </button>
+        </div>
+
+        <!-- Top-Left Map Workstation Dock: 2D/3D Switcher + Quick-Jump Pulau + Kontrol 3D -->
+        <div class="map-top-left-dock" id="map-top-left-dock">
+          <div class="view-mode-switch" id="view-mode-switch" role="group" aria-label="Pilih Proyeksi Peta 2D atau Globe 3D">
+            <button type="button" class="view-mode-btn active" data-view-mode="2d" aria-pressed="true">
+              <i data-lucide="map" class="icon-xs" aria-hidden="true"></i>
+              <span>2D Peta</span>
+            </button>
+            <button type="button" class="view-mode-btn" data-view-mode="3d" aria-pressed="false">
+              <i data-lucide="globe" class="icon-xs" aria-hidden="true"></i>
+              <span>3D Globe</span>
+            </button>
+          </div>
+
+          <!-- Quick-Jump 3 Gugus Pulau Kepulauan Sitaro -->
+          <div class="island-jump-bar" id="island-jump-bar" role="group" aria-label="Lompat cepat gugus pulau Kepulauan Sitaro">
+            <button type="button" class="island-jump-btn active" data-island="all">Semua</button>
+            <button type="button" class="island-jump-btn" data-island="siau">P. Siau</button>
+            <button type="button" class="island-jump-btn" data-island="tagulandang">P. Tagulandang</button>
+            <button type="button" class="island-jump-btn" data-island="biaro">P. Biaro</button>
+          </div>
+
+          <!-- Kontrol Kamera 3D (Hanya Aktif pada Mode 3D Globe) -->
+          <div class="globe-controls-bar hidden" id="globe-controls-bar" role="group" aria-label="Kontrol Kamera 3D Globe">
+            <button type="button" class="globe-ctrl-btn" id="globe-earth-btn" title="Tampilkan Globe Bumi Penuh">
+              <i data-lucide="earth" class="icon-xs" aria-hidden="true"></i>
+              <span>Bumi</span>
+            </button>
+            <button type="button" class="globe-ctrl-btn" id="globe-orbit-btn" aria-pressed="false" title="Animasi Orbit 3D Otomatis">
+              <i data-lucide="orbit" class="icon-xs" aria-hidden="true"></i>
+              <span>Orbit</span>
+            </button>
+            <button type="button" class="globe-ctrl-btn active" id="globe-tilt-btn" aria-pressed="true" title="Ubah Sudut Kemiringan 3D">
+              <i data-lucide="box" class="icon-xs" aria-hidden="true"></i>
+              <span>3D Tilt</span>
+            </button>
+            <button type="button" class="globe-ctrl-btn active" id="globe-relief-btn" aria-pressed="true" title="Ekstrusi Relief 3D Kecamatan">
+              <i data-lucide="layers" class="icon-xs" aria-hidden="true"></i>
+              <span>Relief</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Floating Alat Ukur Jarak & Luas (Turf.js) -->
+        <div class="measure-bar hidden" id="measure-bar" role="region" aria-label="Alat Ukur Jarak dan Luas">
+          <div class="measure-mode-group" role="group" aria-label="Mode Pengukuran">
+            <button type="button" class="measure-mode-btn active" data-measure-mode="distance">Jarak</button>
+            <button type="button" class="measure-mode-btn" data-measure-mode="area">Luas</button>
+          </div>
+          <div class="measure-readout mono-text tabular" id="measure-readout">Klik peta untuk mulai mengukur</div>
+          <div class="measure-actions">
+            <button type="button" class="measure-act-btn" id="measure-undo-btn" title="Batalkan titik terakhir" aria-label="Undo titik terakhir" disabled>Undo</button>
+            <button type="button" class="measure-act-btn" id="measure-clear-btn" title="Bersihkan pengukuran" aria-label="Bersihkan pengukuran">Hapus</button>
+            <button type="button" class="measure-close-btn" id="measure-close-btn" title="Tutup alat ukur" aria-label="Tutup alat ukur">
+              <i data-lucide="x" class="icon-xs"></i>
+            </button>
+          </div>
         </div>
 
       <!-- ================================================================
@@ -502,10 +607,17 @@
                   </span>
                 </button>
                 <button type="button" class="metric-option-btn" data-choropleth-metric="Pariwisata">
-                  <span class="metric-opt-dot" style="background: #C2410C;"></span>
+                  <span class="metric-opt-dot" style="background: #D97706;"></span>
                   <span class="metric-opt-text">
                     <strong>Persebaran Pariwisata</strong>
-                    <span>Kepadatan destinasi wisata per wilayah</span>
+                    <span>Jumlah destinasi wisata per wilayah</span>
+                  </span>
+                </button>
+                <button type="button" class="metric-option-btn" data-choropleth-metric="Kepadatan">
+                  <span class="metric-opt-dot" style="background: #0F766E;"></span>
+                  <span class="metric-opt-text">
+                    <strong>Kepadatan Spasial (Objek / km&sup2;)</strong>
+                    <span>Rasio objek terhadap luas poligon kecamatan</span>
                   </span>
                 </button>
               </div>
@@ -603,6 +715,8 @@
         </div>
       </aside>
 
+      <!-- Bottom-Left Dock: Basemap Switcher + Live Cursor Coordinates & Metric Scale -->
+      <div class="map-bottom-left-dock" id="map-bottom-left-dock">
       <!-- Floating Basemap Switcher (5 Basemap Tajam: OSM, Google Streets, Satellite Hybrid, Terrain, Dark) -->
       <div class="floating-basemap-wrap" id="basemap-control">
         <div class="basemap-popover hidden" id="basemap-popover" role="menu" aria-label="Pilih Peta Dasar">
@@ -642,6 +756,16 @@
           <span id="basemap-active-label">OSM</span>
         </button>
       </div>
+
+      <!-- Live Cursor Coordinates, Zoom & Metric Scale HUD -->
+      <div class="map-coord-hud mono-text tabular" id="map-coord-hud" aria-label="Koordinat kursor dan skala peta">
+        <span class="coord-hud-xy desktop-only" id="map-cursor-coords">2.65000&deg; LU, 125.38000&deg; BT</span>
+        <span class="coord-hud-sep desktop-only" aria-hidden="true">|</span>
+        <span class="coord-hud-zoom" id="map-zoom-badge">Z10</span>
+        <span class="coord-hud-sep" aria-hidden="true">|</span>
+        <span class="coord-hud-scale" id="map-scale-readout">5 km</span>
+      </div>
+      </div><!-- /.map-bottom-left-dock -->
 
       <!-- Loading Overlay -->
       <div class="map-loader" id="map-loader">
@@ -776,6 +900,30 @@
           </div>
         </div>
 
+        <!-- Baris 3.5: Perbandingan 2 Kecamatan (Side-by-Side Comparison) -->
+        <div class="surface-card compare-card" id="kecamatan-compare-card">
+          <div class="card-header-flex">
+            <div>
+              <h2>Perbandingan 2 Kecamatan</h2>
+              <p>Bandingkan jumlah sekolah, destinasi wisata, luas wilayah, kepadatan per km&sup2;, dan rasio fasilitas antar kecamatan</p>
+            </div>
+            <div class="compare-selectors" role="group" aria-label="Pilih dua kecamatan untuk dibandingkan">
+              <div class="select-wrap compare-select-wrap">
+                <select id="compare-kec-a" class="form-select" aria-label="Pilih Kecamatan A"></select>
+                <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
+              </div>
+              <button type="button" class="nav-icon-btn compare-swap-btn" id="compare-swap-btn" title="Tukar Kecamatan A dan B" aria-label="Tukar posisi Kecamatan A dan B">
+                <i data-lucide="arrow-left-right" class="icon-xs"></i>
+              </button>
+              <div class="select-wrap compare-select-wrap">
+                <select id="compare-kec-b" class="form-select" aria-label="Pilih Kecamatan B"></select>
+                <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
+              </div>
+            </div>
+          </div>
+          <div class="compare-grid" id="compare-kec-result"></div>
+        </div>
+
         <!-- Baris 4: Tabel Ranking 10 Kecamatan Penuh -->
         <div class="surface-card">
           <div class="card-header-flex">
@@ -862,6 +1010,14 @@
               </span>
             </button>
 
+            <button type="button" class="export-action-card" id="export-geojson-btn">
+              <i data-lucide="braces" class="icon-sm export-line-icon"></i>
+              <span class="export-card-copy">
+                <span class="export-card-title">Export GeoJSON</span>
+                <span class="export-card-desc">RFC 7946 siap buka di QGIS &amp; ArcGIS</span>
+              </span>
+            </button>
+
             <button type="button" class="export-action-card" id="export-pdf-btn">
               <i data-lucide="file-down" class="icon-sm export-line-icon"></i>
               <span class="export-card-copy">
@@ -890,37 +1046,78 @@
             <span class="count-pill tabular" id="master-table-count">0 dari 100 objek</span>
           </div>
 
-          <div class="master-toolbar">
-            <div class="search-field master-search">
-              <i data-lucide="search" class="icon-sm search-field-icon"></i>
-              <input
-                type="search"
-                id="master-search-input"
-                placeholder="Cari nama objek, ID, desa, atau subkategori..."
-                autocomplete="off"
-              >
+          <div class="master-filter-shell" id="master-filter-shell">
+            <div class="master-toolbar">
+              <div class="search-field master-search">
+                <i data-lucide="search" class="icon-sm search-field-icon"></i>
+                <input
+                  type="search"
+                  id="master-search-input"
+                  placeholder="Cari nama objek, ID, desa, atau subkategori..."
+                  autocomplete="off"
+                >
+              </div>
+
+              <button type="button" class="filter-trigger-btn" id="master-filter-toggle-btn" aria-expanded="false" aria-controls="master-filters-tray" aria-label="Filter Data Tabel" title="Filter Data Tabel (Klik atau tarik ke bawah)">
+                <svg class="filter-funnel-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+                </svg>
+                <span class="filter-count-badge hidden tabular" id="master-filter-badge">0</span>
+              </button>
+
+              <button type="button" class="top-reset-btn hidden" id="master-reset-btn" title="Reset semua filter">
+                <i data-lucide="rotate-ccw" class="icon-xs"></i>
+                <span>Reset</span>
+              </button>
             </div>
 
-            <div class="select-wrap master-select">
-              <select id="master-category-filter" class="form-select" aria-label="Filter Kategori Tabel">
-                <option value="Semua">Semua Kategori</option>
-                <option value="Sekolah">Sekolah</option>
-                <option value="Pariwisata">Pariwisata</option>
-              </select>
-              <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
-            </div>
-
-            <div class="select-wrap master-select">
-              <select id="master-kecamatan-filter" class="form-select" aria-label="Filter Kecamatan Tabel">
-                <option value="Semua">Semua Kecamatan (10)</option>
-              </select>
-              <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
-            </div>
-
-            <button type="button" class="btn btn-outline hidden" id="master-reset-btn">
-              <i data-lucide="rotate-ccw" class="icon-xs"></i>
-              <span>Reset</span>
+            <button type="button" class="filter-pull-tab master-pull-tab" id="master-filter-pull-handle" aria-label="Tarik ke bawah atau klik untuk membuka filter tabel" title="Tarik ke bawah atau klik untuk membuka Filter">
+              <span class="filter-pull-grip" aria-hidden="true"></span>
             </button>
+
+            <div class="master-filters-tray filter-tray-panel" id="master-filters-tray" aria-hidden="true">
+              <div class="filter-tray-inner">
+                <div class="filter-field-block">
+                  <label class="filter-field-label" for="master-category-filter">Kategori</label>
+                  <div class="select-wrap master-select">
+                    <select id="master-category-filter" class="form-select top-bar-select" aria-label="Filter Kategori Tabel">
+                      <option value="Semua">Semua Kategori</option>
+                      <option value="Sekolah">Sekolah</option>
+                      <option value="Pariwisata">Pariwisata</option>
+                    </select>
+                    <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
+                  </div>
+                </div>
+
+                <div class="filter-field-block">
+                  <label class="filter-field-label" for="master-subkat-filter">Subkategori</label>
+                  <div class="select-wrap master-select">
+                    <select id="master-subkat-filter" class="form-select top-bar-select" aria-label="Filter Subkategori Tabel">
+                      <option value="Semua">Semua Subkategori</option>
+                    </select>
+                    <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
+                  </div>
+                </div>
+
+                <div class="filter-field-block">
+                  <label class="filter-field-label" for="master-kecamatan-filter">Kecamatan</label>
+                  <div class="select-wrap master-select">
+                    <select id="master-kecamatan-filter" class="form-select top-bar-select" aria-label="Filter Kecamatan Tabel">
+                      <option value="Semua">Semua Kecamatan (10)</option>
+                    </select>
+                    <i data-lucide="chevron-down" class="icon-sm select-chevron"></i>
+                  </div>
+                </div>
+
+                <div class="filter-tray-actions">
+                  <button type="button" class="btn btn-primary filter-done-btn" id="master-filter-done-btn">Selesai</button>
+                </div>
+              </div>
+
+              <button type="button" class="filter-tray-grabber" id="master-filter-tray-grabber" aria-label="Tarik ke atas atau klik untuk menutup filter tabel" title="Tarik ke atas atau klik untuk menutup Filter">
+                <span class="filter-pull-grip" aria-hidden="true"></span>
+              </button>
+            </div>
           </div>
 
           <div class="table-responsive master-table-scroll">
@@ -1048,6 +1245,8 @@
        ==================================================================== -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js" crossorigin=""></script>
+  <script src="https://unpkg.com/maplibre-gl@5.0.0/dist/maplibre-gl.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/@turf/turf@7/turf.min.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js" crossorigin=""></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" crossorigin=""></script>

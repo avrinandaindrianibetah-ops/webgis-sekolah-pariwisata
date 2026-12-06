@@ -22,6 +22,8 @@ export function createDashboard(options = {}) {
   let barChart = null;
   let schoolChart = null;
   let tourismChart = null;
+  let chartScrollObserver = null;
+  let chartRenderedOnView = { main: false, school: false, tourism: false };
 
   let kecamatanRows = [];
   let schoolSubkats = [];
@@ -32,6 +34,8 @@ export function createDashboard(options = {}) {
   let currentChartMode = 'Perbandingan';
   let currentRankSort = 'total';
   let currentIsDark = false;
+  let compareKecA = '';
+  let compareKecB = '';
 
   function getThemeColors(isDark) {
     return {
@@ -52,12 +56,12 @@ export function createDashboard(options = {}) {
     if (el) el.textContent = String(val);
   }
 
-  function init(allFeatures, isDark = false) {
+  function init(allFeatures, isDark = false, kecamatanGeoJSON = null) {
     currentIsDark = isDark;
     if (typeof window.Chart !== 'undefined') {
       const tc = getThemeColors(currentIsDark);
       window.Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
-      window.Chart.defaults.font.weight = '600';
+      window.Chart.defaults.font.weight = '700';
       window.Chart.defaults.font.size = 13;
       window.Chart.defaults.color = tc.text;
     }
@@ -65,6 +69,27 @@ export function createDashboard(options = {}) {
     totalCount = features.length;
     schoolTotal = 0;
     tourismTotal = 0;
+
+    // Hitung luas wilayah (km²) tiap kecamatan dari Batas_Kecamatan.geojson
+    const areaMap = new Map();
+    if (kecamatanGeoJSON && Array.isArray(kecamatanGeoJSON.features)) {
+      const hasTurf = typeof window.turf !== 'undefined';
+      kecamatanGeoJSON.features.forEach((poly) => {
+        const kecName = normalizeKecamatan(poly.properties?.NAMOBJ || poly.properties?.KECAMATAN);
+        let km2 = 0;
+        if (hasTurf) {
+          try {
+            km2 = window.turf.area(poly) / 1_000_000;
+          } catch (_err) {
+            km2 = 0;
+          }
+        }
+        if (!Number.isFinite(km2) || km2 <= 0) {
+          km2 = Number(poly.properties?.LUASWH) || 0;
+        }
+        areaMap.set(kecName, (areaMap.get(kecName) || 0) + km2);
+      });
+    }
 
     const kecMap = new Map();
     const schoolSubMap = new Map();
@@ -84,12 +109,14 @@ export function createDashboard(options = {}) {
           total: 0,
           hasSmaSmk: false,
           subkats: new Set(),
+          subkatCounts: new Map(),
         });
       }
 
       const entry = kecMap.get(kec);
       entry.total += 1;
       entry.subkats.add(subkat);
+      entry.subkatCounts.set(subkat, (entry.subkatCounts.get(subkat) || 0) + 1);
 
       if (kat === 'Sekolah') {
         schoolTotal += 1;
@@ -106,12 +133,20 @@ export function createDashboard(options = {}) {
     });
 
     kecamatanRows = Array.from(kecMap.values())
-      .map((row) => ({
-        ...row,
-        pct: totalCount ? (row.total / totalCount) * 100 : 0,
-        schoolRatio: row.total ? (row.sekolah / row.total) * 100 : 0,
-        tourismRatio: row.total ? (row.pariwisata / row.total) * 100 : 0,
-      }))
+      .map((row) => {
+        const areaKm2 = areaMap.get(row.name) || 0;
+        const density = areaKm2 > 0 ? row.total / areaKm2 : 0;
+        const topEntry = Array.from(row.subkatCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+        return {
+          ...row,
+          areaKm2,
+          density,
+          topSubkat: topEntry ? `${topEntry[0]} (${topEntry[1]})` : '-',
+          pct: totalCount ? (row.total / totalCount) * 100 : 0,
+          schoolRatio: row.total ? (row.sekolah / row.total) * 100 : 0,
+          tourismRatio: row.total ? (row.pariwisata / row.total) * 100 : 0,
+        };
+      })
       .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
 
     schoolSubkats = Array.from(schoolSubMap.entries())
@@ -126,25 +161,62 @@ export function createDashboard(options = {}) {
       .map(([label, count]) => ({ label, count }))
       .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 
-    renderExecutiveKPIs();
-    renderMainBarChart();
+    renderExecutiveKPIs(false);
     renderSpatialInsights();
-    renderSeparateSubkatCharts();
+    populateCompareDropdowns();
+    renderKecamatanComparison();
     renderRankingTable();
     bindDashboardControls();
+
+    const pageDash = document.getElementById('page-dashboard');
+    if (pageDash && !pageDash.classList.contains('hidden')) {
+      onPageShow();
+    }
   }
 
-  function renderExecutiveKPIs() {
+  function animateStatCounter(id, targetValue, duration = 820) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const target = Number(targetValue) || 0;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced || typeof requestAnimationFrame !== 'function' || target <= 0) {
+      el.textContent = String(target);
+      return;
+    }
+    const startTime = performance.now();
+    const tick = (now) => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - progress, 4);
+      el.textContent = String(Math.round(target * eased));
+      if (progress < 1) requestAnimationFrame(tick);
+      else el.textContent = String(target);
+    };
+    el.textContent = '0';
+    requestAnimationFrame(tick);
+  }
+
+  function renderExecutiveKPIs(animate = false) {
     const schoolPct = totalCount ? (schoolTotal / totalCount) * 100 : 0;
     const tourismPct = totalCount ? (tourismTotal / totalCount) * 100 : 0;
     const densest = kecamatanRows[0];
 
-    setText('stat-total', totalCount);
-    setText('stat-school', schoolTotal);
-    setText('stat-tourism', tourismTotal);
+    if (animate) {
+      animateStatCounter('stat-total', totalCount, 860);
+      animateStatCounter('stat-school', schoolTotal, 880);
+      animateStatCounter('stat-tourism', tourismTotal, 880);
+      animateStatCounter('stat-kec-count', kecamatanRows.length, 760);
+    } else {
+      setText('stat-total', totalCount);
+      setText('stat-school', schoolTotal);
+      setText('stat-tourism', tourismTotal);
+      setText('stat-kec-count', kecamatanRows.length);
+    }
+
     setText('stat-school-pct', `${schoolPct.toFixed(1)}%`);
     setText('stat-tourism-pct', `${tourismPct.toFixed(1)}%`);
-    setText('stat-kec-count', kecamatanRows.length);
     setText(
       'stat-densest-kec',
       densest ? `Terpadat: ${densest.name} (${densest.total} objek)` : 'Terpadat: -'
@@ -154,8 +226,19 @@ export function createDashboard(options = {}) {
 
     const schoolBar = document.getElementById('stat-school-bar');
     const tourismBar = document.getElementById('stat-tourism-bar');
-    if (schoolBar) schoolBar.style.width = `${schoolPct.toFixed(1)}%`;
-    if (tourismBar) tourismBar.style.width = `${tourismPct.toFixed(1)}%`;
+    if (animate) {
+      if (schoolBar) schoolBar.style.width = '0%';
+      if (tourismBar) tourismBar.style.width = '0%';
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (schoolBar) schoolBar.style.width = `${schoolPct.toFixed(1)}%`;
+          if (tourismBar) tourismBar.style.width = `${tourismPct.toFixed(1)}%`;
+        });
+      });
+    } else {
+      if (schoolBar) schoolBar.style.width = `${schoolPct.toFixed(1)}%`;
+      if (tourismBar) tourismBar.style.width = `${tourismPct.toFixed(1)}%`;
+    }
   }
 
   function getSortedRowsForChart(mode) {
@@ -169,7 +252,7 @@ export function createDashboard(options = {}) {
     return copy.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
   }
 
-  function renderMainBarChart() {
+  function renderMainBarChart(animate = true) {
     const canvas = document.getElementById('kecamatan-bar-chart');
     if (!canvas || typeof window.Chart === 'undefined') return;
 
@@ -181,6 +264,11 @@ export function createDashboard(options = {}) {
     const tc = getThemeColors(currentIsDark);
     const rows = getSortedRowsForChart(currentChartMode);
     const labels = rows.map((r) => r.name);
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const useAnim = animate && !prefersReduced;
 
     const datasets = [];
     if (currentChartMode === 'Perbandingan' || currentChartMode === 'Sekolah') {
@@ -188,9 +276,11 @@ export function createDashboard(options = {}) {
         label: 'Sekolah',
         data: rows.map((r) => r.sekolah),
         backgroundColor: tc.sekolah,
-        borderRadius: 3,
-        barPercentage: currentChartMode === 'Perbandingan' ? 0.78 : 0.62,
-        categoryPercentage: 0.78,
+        borderRadius: 6,
+        borderSkipped: false,
+        barPercentage: currentChartMode === 'Perbandingan' ? 0.82 : 0.56,
+        categoryPercentage: 0.74,
+        maxBarThickness: 42,
       });
     }
     if (currentChartMode === 'Perbandingan' || currentChartMode === 'Pariwisata') {
@@ -198,9 +288,11 @@ export function createDashboard(options = {}) {
         label: 'Pariwisata',
         data: rows.map((r) => r.pariwisata),
         backgroundColor: tc.pariwisata,
-        borderRadius: 3,
-        barPercentage: currentChartMode === 'Perbandingan' ? 0.78 : 0.62,
-        categoryPercentage: 0.78,
+        borderRadius: 6,
+        borderSkipped: false,
+        barPercentage: currentChartMode === 'Perbandingan' ? 0.82 : 0.56,
+        categoryPercentage: 0.74,
+        maxBarThickness: 42,
       });
     }
 
@@ -208,9 +300,16 @@ export function createDashboard(options = {}) {
       type: 'bar',
       data: { labels, datasets },
       options: {
-        indexAxis: 'y',
+        indexAxis: 'x',
         responsive: true,
         maintainAspectRatio: false,
+        animation: useAnim
+          ? {
+              duration: 920,
+              easing: 'easeOutQuart',
+              delay: (ctx) => (ctx.type === 'data' && ctx.mode === 'default' ? ctx.dataIndex * 55 + ctx.datasetIndex * 80 : 0),
+            }
+          : false,
         onClick: (_evt, elements) => {
           if (elements && elements.length > 0) {
             const targetKec = labels[elements[0].index];
@@ -222,21 +321,21 @@ export function createDashboard(options = {}) {
             position: 'top',
             align: 'start',
             labels: {
-              color: tc.text,
+              color: tc.title,
               usePointStyle: true,
-              pointStyle: 'circle',
-              padding: 16,
-              font: { family: "'Inter', system-ui, sans-serif", size: 13, weight: '600' },
+              pointStyle: 'rectRounded',
+              padding: 18,
+              font: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 13.5, weight: '700' },
             },
           },
           tooltip: {
             backgroundColor: tc.tooltipBg,
             borderColor: tc.tooltipBorder,
             borderWidth: 1,
-            padding: 10,
+            padding: 11,
             cornerRadius: 6,
-            titleFont: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 13.5, weight: '700' },
-            bodyFont: { family: "'Inter', system-ui, sans-serif", size: 12.5, weight: '600' },
+            titleFont: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 14, weight: '800' },
+            bodyFont: { family: "'Inter', system-ui, sans-serif", size: 13, weight: '700' },
             callbacks: {
               afterBody: (items) => {
                 if (!items.length) return '';
@@ -248,21 +347,24 @@ export function createDashboard(options = {}) {
         },
         scales: {
           x: {
+            ticks: {
+              color: tc.title,
+              autoSkip: false,
+              maxRotation: 24,
+              minRotation: 0,
+              font: { family: "'Inter', system-ui, sans-serif", size: 12.5, weight: '700' },
+            },
+            grid: { display: false },
+            border: { display: false },
+          },
+          y: {
             beginAtZero: true,
             ticks: {
               color: tc.text,
               stepSize: 2,
-              font: { family: "'Inter', system-ui, sans-serif", size: 12.5, weight: '600' },
+              font: { family: "'Inter', system-ui, sans-serif", size: 12.5, weight: '700' },
             },
             grid: { color: tc.grid },
-            border: { display: false },
-          },
-          y: {
-            ticks: {
-              color: tc.text,
-              font: { family: "'Inter', system-ui, sans-serif", size: 13, weight: '600' },
-            },
-            grid: { display: false },
             border: { display: false },
           },
         },
@@ -349,90 +451,321 @@ export function createDashboard(options = {}) {
     if (window.lucide) window.lucide.createIcons();
   }
 
-  function buildDoughnut(canvasId, items, palette, totalForGroup) {
+  function buildWideCategoryBarChart(canvasId, items, palette, totalForGroup, unitLabel, animate = true) {
     const canvas = document.getElementById(canvasId);
     if (!canvas || typeof window.Chart === 'undefined') return null;
 
     const tc = getThemeColors(currentIsDark);
-    const labels = items.map((s) => s.label);
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const useAnim = animate && !prefersReduced;
+    const labels = items.map((s) => {
+      const pct = totalForGroup ? ((s.count / totalForGroup) * 100).toFixed(0) : '0';
+      return `${s.label} (${s.count} • ${pct}%)`;
+    });
     const values = items.map((s) => s.count);
     const colors = items.map((_, i) => palette[i % palette.length]);
 
     return new window.Chart(canvas.getContext('2d'), {
-      type: 'doughnut',
+      type: 'bar',
       data: {
         labels,
         datasets: [
           {
+            label: unitLabel,
             data: values,
             backgroundColor: colors,
-            borderColor: tc.surface,
-            borderWidth: 3,
-            hoverOffset: 8,
+            borderRadius: 6,
+            borderSkipped: false,
+            barThickness: 28,
+            maxBarThickness: 34,
           },
         ],
       },
       options: {
+        indexAxis: 'y',
         responsive: true,
         maintainAspectRatio: false,
-        cutout: '58%',
+        animation: useAnim
+          ? {
+              duration: 940,
+              easing: 'easeOutQuart',
+              delay: (ctx) => (ctx.type === 'data' && ctx.mode === 'default' ? ctx.dataIndex * 85 : 0),
+            }
+          : false,
         plugins: {
-          legend: {
-            position: 'right',
-            labels: {
-              color: tc.text,
-              usePointStyle: true,
-              pointStyle: 'circle',
-              padding: 14,
-              font: { family: "'Inter', system-ui, sans-serif", size: 13, weight: '600' },
-              generateLabels: (chart) => {
-                const base = window.Chart.overrides.doughnut.plugins.legend.labels.generateLabels(chart);
-                return base.map((item) => {
-                  const val = values[item.index] || 0;
-                  const pct = totalForGroup ? ((val / totalForGroup) * 100).toFixed(0) : '0';
-                  return { ...item, text: `${item.text} (${val} • ${pct}%)` };
-                });
-              },
-            },
-          },
+          legend: { display: false },
           tooltip: {
             backgroundColor: tc.tooltipBg,
             borderColor: tc.tooltipBorder,
             borderWidth: 1,
-            padding: 10,
+            padding: 11,
             cornerRadius: 6,
-            titleFont: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 13, weight: '700' },
-            bodyFont: { family: "'Inter', system-ui, sans-serif", size: 12.5, weight: '600' },
+            titleFont: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 13.5, weight: '800' },
+            bodyFont: { family: "'Inter', system-ui, sans-serif", size: 13, weight: '700' },
             callbacks: {
+              title: (ctxItems) => (ctxItems[0] ? items[ctxItems[0].dataIndex]?.label || '' : ''),
               label: (ctx) => {
-                const count = ctx.parsed || 0;
+                const count = ctx.parsed.x || 0;
                 const pct = totalForGroup ? ((count / totalForGroup) * 100).toFixed(1) : '0';
-                return ` ${ctx.label}: ${count} objek (${pct}%)`;
+                return ` ${count} ${unitLabel} (${pct}%)`;
               },
             },
+          },
+        },
+        scales: {
+          x: {
+            beginAtZero: true,
+            ticks: {
+              color: tc.text,
+              precision: 0,
+              font: { family: "'Inter', system-ui, sans-serif", size: 12.5, weight: '700' },
+            },
+            grid: { color: tc.grid },
+            border: { display: false },
+          },
+          y: {
+            ticks: {
+              color: tc.title,
+              font: { family: "'Inter', system-ui, sans-serif", size: 13.5, weight: '700' },
+            },
+            grid: { display: false },
+            border: { display: false },
           },
         },
       },
     });
   }
 
-  function renderSeparateSubkatCharts() {
+  function renderSchoolSubkatChart(animate = true) {
     if (schoolChart) { schoolChart.destroy(); schoolChart = null; }
-    if (tourismChart) { tourismChart.destroy(); tourismChart = null; }
-
-    schoolChart = buildDoughnut(
+    schoolChart = buildWideCategoryBarChart(
       'school-subkat-chart',
       schoolSubkats,
       CONFIG.SCHOOL_SUBKAT_COLORS,
-      schoolTotal
+      schoolTotal,
+      'sekolah',
+      animate
     );
+  }
 
-    tourismChart = buildDoughnut(
+  function renderTourismSubkatChart(animate = true) {
+    if (tourismChart) { tourismChart.destroy(); tourismChart = null; }
+    tourismChart = buildWideCategoryBarChart(
       'tourism-subkat-chart',
       tourismSubkats,
       CONFIG.TOURISM_SUBKAT_COLORS,
-      tourismTotal
+      tourismTotal,
+      'destinasi',
+      animate
     );
+  }
+
+  function renderSeparateSubkatCharts(animate = true) {
+    renderSchoolSubkatChart(animate);
+    renderTourismSubkatChart(animate);
+  }
+
+  function destroyAllCharts() {
+    if (barChart) { barChart.destroy(); barChart = null; }
+    if (schoolChart) { schoolChart.destroy(); schoolChart = null; }
+    if (tourismChart) { tourismChart.destroy(); tourismChart = null; }
+  }
+
+  function onPageShow() {
+    if (!kecamatanRows.length) return;
+    renderExecutiveKPIs(true);
+
+    if (chartScrollObserver) {
+      chartScrollObserver.disconnect();
+      chartScrollObserver = null;
+    }
+
+    destroyAllCharts();
+    chartRenderedOnView = { main: false, school: false, tourism: false };
+
+    const pageDash = document.getElementById('page-dashboard');
+    const mainCanvas = document.getElementById('kecamatan-bar-chart');
+    const schoolCanvas = document.getElementById('school-subkat-chart');
+    const tourismCanvas = document.getElementById('tourism-subkat-chart');
+
+    if (typeof IntersectionObserver === 'undefined' || !pageDash) {
+      chartRenderedOnView = { main: true, school: true, tourism: true };
+      renderMainBarChart(true);
+      renderSeparateSubkatCharts(true);
+      return;
+    }
+
+    const triggerChart = (key) => {
+      if (chartRenderedOnView[key]) return;
+      chartRenderedOnView[key] = true;
+      if (key === 'main') renderMainBarChart(true);
+      else if (key === 'school') renderSchoolSubkatChart(true);
+      else if (key === 'tourism') renderTourismSubkatChart(true);
+    };
+
+    const targetMap = new Map();
+    if (mainCanvas?.parentElement) targetMap.set(mainCanvas.parentElement, 'main');
+    if (schoolCanvas?.parentElement) targetMap.set(schoolCanvas.parentElement, 'school');
+    if (tourismCanvas?.parentElement) targetMap.set(tourismCanvas.parentElement, 'tourism');
+
+    chartScrollObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const key = targetMap.get(entry.target);
+          if (key) {
+            triggerChart(key);
+            chartScrollObserver?.unobserve(entry.target);
+          }
+        });
+      },
+      {
+        root: pageDash,
+        threshold: 0.16,
+        rootMargin: '0px 0px -24px 0px',
+      }
+    );
+
+    targetMap.forEach((_key, el) => chartScrollObserver.observe(el));
+  }
+
+  function populateCompareDropdowns() {
+    const selA = document.getElementById('compare-kec-a');
+    const selB = document.getElementById('compare-kec-b');
+    if (!selA || !selB || kecamatanRows.length < 2) return;
+
+    const alpha = [...kecamatanRows].sort((a, b) => a.name.localeCompare(b.name));
+    const optionsHtml = alpha
+      .map((r) => `<option value="${escapeHTML(r.name)}">Kec. ${escapeHTML(r.name)} (${r.total})</option>`)
+      .join('');
+
+    selA.innerHTML = optionsHtml;
+    selB.innerHTML = optionsHtml;
+
+    const names = kecamatanRows.map((r) => r.name);
+    if (!compareKecA || !names.includes(compareKecA)) {
+      compareKecA = names.includes('Siau Timur') ? 'Siau Timur' : names[0];
+    }
+    if (!compareKecB || !names.includes(compareKecB) || compareKecB === compareKecA) {
+      compareKecB = names.includes('Tagulandang') && compareKecA !== 'Tagulandang'
+        ? 'Tagulandang'
+        : names.find((n) => n !== compareKecA) || names[0];
+    }
+
+    selA.value = compareKecA;
+    selB.value = compareKecB;
+  }
+
+  function renderKecamatanComparison() {
+    const host = document.getElementById('compare-kec-result');
+    if (!host || kecamatanRows.length < 2) return;
+
+    const a = kecamatanRows.find((r) => r.name === compareKecA) || kecamatanRows[0];
+    const b = kecamatanRows.find((r) => r.name === compareKecB) || kecamatanRows[1];
+    if (!a || !b) return;
+
+    const metrics = [
+      {
+        label: 'Total Objek Terpetakan',
+        valA: a.total,
+        valB: b.total,
+        fmtA: `${a.total} objek`,
+        fmtB: `${b.total} objek`,
+        cls: 'bar-primary',
+      },
+      {
+        label: 'Fasilitas Sekolah',
+        valA: a.sekolah,
+        valB: b.sekolah,
+        fmtA: `${a.sekolah} sekolah`,
+        fmtB: `${b.sekolah} sekolah`,
+        cls: 'bar-sekolah',
+      },
+      {
+        label: 'Destinasi Pariwisata',
+        valA: a.pariwisata,
+        valB: b.pariwisata,
+        fmtA: `${a.pariwisata} wisata`,
+        fmtB: `${b.pariwisata} wisata`,
+        cls: 'bar-pariwisata',
+      },
+      {
+        label: 'Luas Wilayah Administrasi',
+        valA: a.areaKm2,
+        valB: b.areaKm2,
+        fmtA: a.areaKm2 > 0 ? `${a.areaKm2.toFixed(2)} km²` : '-',
+        fmtB: b.areaKm2 > 0 ? `${b.areaKm2.toFixed(2)} km²` : '-',
+        cls: 'bar-neutral',
+      },
+      {
+        label: 'Kepadatan Spasial (Objek / km²)',
+        valA: a.density,
+        valB: b.density,
+        fmtA: a.areaKm2 > 0 ? `${a.density.toFixed(2)} /km²` : '-',
+        fmtB: b.areaKm2 > 0 ? `${b.density.toFixed(2)} /km²` : '-',
+        cls: 'bar-density',
+      },
+    ];
+
+    const rowsHtml = metrics
+      .map((m) => {
+        const maxVal = Math.max(m.valA, m.valB, 0.001);
+        const pctA = Math.round((m.valA / maxVal) * 100);
+        const pctB = Math.round((m.valB / maxVal) * 100);
+        const winA = m.valA > m.valB;
+        const winB = m.valB > m.valA;
+        return `
+          <div class="compare-metric-row">
+            <div class="compare-side-cell side-a">
+              <span class="compare-val tabular ${winA ? 'is-higher' : ''}">${escapeHTML(m.fmtA)}</span>
+              <div class="compare-bar-track track-a"><span class="compare-bar-fill ${m.cls}" style="width:${pctA}%"></span></div>
+            </div>
+            <div class="compare-metric-label">${escapeHTML(m.label)}</div>
+            <div class="compare-side-cell side-b">
+              <div class="compare-bar-track track-b"><span class="compare-bar-fill ${m.cls}" style="width:${pctB}%"></span></div>
+              <span class="compare-val tabular ${winB ? 'is-higher' : ''}">${escapeHTML(m.fmtB)}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    host.innerHTML = `
+      <div class="compare-head-row">
+        <div class="compare-head-box">
+          <div class="compare-head-title-row">
+            <h3>Kec. ${escapeHTML(a.name)}</h3>
+            <button type="button" class="table-text-link" data-compare-jump="${escapeHTML(a.name)}">Sorot di peta &rarr;</button>
+          </div>
+          <div class="compare-head-tags">
+            <span class="compare-chip">${a.hasSmaSmk ? 'SMA/SMK Tersedia' : 'Tanpa SMA/SMK'}</span>
+            <span class="compare-chip">Dominan: ${escapeHTML(a.topSubkat)}</span>
+          </div>
+        </div>
+        <div class="compare-vs-badge mono-text">VS</div>
+        <div class="compare-head-box">
+          <div class="compare-head-title-row">
+            <h3>Kec. ${escapeHTML(b.name)}</h3>
+            <button type="button" class="table-text-link" data-compare-jump="${escapeHTML(b.name)}">Sorot di peta &rarr;</button>
+          </div>
+          <div class="compare-head-tags">
+            <span class="compare-chip">${b.hasSmaSmk ? 'SMA/SMK Tersedia' : 'Tanpa SMA/SMK'}</span>
+            <span class="compare-chip">Dominan: ${escapeHTML(b.topSubkat)}</span>
+          </div>
+        </div>
+      </div>
+      <div class="compare-metrics-stack">${rowsHtml}</div>
+    `;
+
+    host.querySelectorAll('[data-compare-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const name = btn.getAttribute('data-compare-jump');
+        if (name) onKecamatanNavigate(name);
+      });
+    });
   }
 
   function renderRankingTable() {
@@ -529,6 +862,37 @@ export function createDashboard(options = {}) {
         renderRankingTable();
       });
     });
+
+    const selA = document.getElementById('compare-kec-a');
+    if (selA && selA.dataset.bound !== '1') {
+      selA.dataset.bound = '1';
+      selA.addEventListener('change', (e) => {
+        compareKecA = e.target.value;
+        renderKecamatanComparison();
+      });
+    }
+
+    const selB = document.getElementById('compare-kec-b');
+    if (selB && selB.dataset.bound !== '1') {
+      selB.dataset.bound = '1';
+      selB.addEventListener('change', (e) => {
+        compareKecB = e.target.value;
+        renderKecamatanComparison();
+      });
+    }
+
+    const swapBtn = document.getElementById('compare-swap-btn');
+    if (swapBtn && swapBtn.dataset.bound !== '1') {
+      swapBtn.dataset.bound = '1';
+      swapBtn.addEventListener('click', () => {
+        const tmp = compareKecA;
+        compareKecA = compareKecB;
+        compareKecB = tmp;
+        if (selA) selA.value = compareKecA;
+        if (selB) selB.value = compareKecB;
+        renderKecamatanComparison();
+      });
+    }
   }
 
   function updateTheme(isDark) {
@@ -543,22 +907,25 @@ export function createDashboard(options = {}) {
         if (ds.label === 'Sekolah') ds.backgroundColor = tc.sekolah;
         else if (ds.label === 'Pariwisata') ds.backgroundColor = tc.pariwisata;
       });
-      barChart.options.plugins.legend.labels.color = tc.text;
+      if (barChart.options.plugins?.legend?.labels) {
+        barChart.options.plugins.legend.labels.color = tc.title;
+      }
       barChart.options.plugins.tooltip.backgroundColor = tc.tooltipBg;
       barChart.options.plugins.tooltip.borderColor = tc.tooltipBorder;
-      barChart.options.scales.x.ticks.color = tc.text;
-      barChart.options.scales.x.grid.color = tc.grid;
+      barChart.options.scales.x.ticks.color = tc.title;
       barChart.options.scales.y.ticks.color = tc.text;
-      barChart.update();
+      barChart.options.scales.y.grid.color = tc.grid;
+      barChart.update('none');
     }
 
     [schoolChart, tourismChart].forEach((chart) => {
       if (!chart) return;
-      chart.data.datasets[0].borderColor = tc.surface;
-      chart.options.plugins.legend.labels.color = tc.text;
       chart.options.plugins.tooltip.backgroundColor = tc.tooltipBg;
       chart.options.plugins.tooltip.borderColor = tc.tooltipBorder;
-      chart.update();
+      chart.options.scales.x.ticks.color = tc.text;
+      chart.options.scales.x.grid.color = tc.grid;
+      chart.options.scales.y.ticks.color = tc.title;
+      chart.update('none');
     });
   }
 
@@ -570,6 +937,7 @@ export function createDashboard(options = {}) {
 
   return {
     init,
+    onPageShow,
     updateTheme,
     resizeCharts,
   };

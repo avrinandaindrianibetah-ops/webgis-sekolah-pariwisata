@@ -41,6 +41,7 @@ export const CONFIG = {
     Semua: ['#F1F5F9', '#CBD5E1', '#6489BF', '#1D5BB3', '#0B1F4B'],
     Sekolah: ['#EFF6FF', '#BFDBFE', '#60A5FA', '#1D5BB3', '#133A76'],
     Pariwisata: ['#FFFBEB', '#FDE68A', '#FBBF24', '#D97706', '#92400E'],
+    Kepadatan: ['#F0FDFA', '#99F6E4', '#2DD4BF', '#0F766E', '#115E59'],
   },
 
   // Palet harmonis editorial untuk Jenjang Sekolah (Muted Maritime Blue / Slate)

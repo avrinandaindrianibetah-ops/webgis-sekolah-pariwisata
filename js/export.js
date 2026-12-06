@@ -187,6 +187,56 @@ export function exportToCSV(features, filterContext = {}, onToast = () => {}) {
   onToast(`Berhasil mengunduh ${rows.length} data ke ${filename}`, 'success');
 }
 
+export function exportToGeoJSON(features, filterContext = {}, onToast = () => {}) {
+  if (!features || !features.length) {
+    onToast('Tidak ada data untuk diekspor ke GeoJSON. Ubah filter terlebih dahulu.', 'warning');
+    return;
+  }
+
+  const cleanFeatures = features.map((feat) => {
+    const props = { ...(feat.properties || {}) };
+    delete props._RAW_KECAMATAN;
+    return {
+      type: 'Feature',
+      geometry: feat.geometry,
+      properties: props,
+    };
+  });
+
+  const fc = {
+    type: 'FeatureCollection',
+    name: 'WebGIS_Sitaro_Sekolah_Pariwisata',
+    metadata: {
+      title: 'Dataset Spasial Sekolah & Pariwisata Kabupaten Kepulauan Sitaro',
+      crs: 'urn:ogc:def:crs:OGC:1.3:CRS84',
+      epsg: 'EPSG:4326',
+      contributor: 'Avrinanda Indriani Betah',
+      exportedAt: new Date().toISOString(),
+      count: cleanFeatures.length,
+      scope: filterContext.scope || 'filtered',
+      category: filterContext.category || 'Semua',
+      subkategori: filterContext.subkategori || 'Semua',
+      kecamatan: filterContext.kecamatan || 'Semua',
+    },
+    features: cleanFeatures,
+  };
+
+  const blob = new Blob([JSON.stringify(fc, null, 2)], {
+    type: 'application/geo+json;charset=utf-8;',
+  });
+  const filename = buildFilename('geojson', filterContext);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+
+  onToast(`Berhasil mengunduh ${cleanFeatures.length} fitur GeoJSON ke ${filename}`, 'success');
+}
+
 export async function downloadMapPDF(mapCore, features = [], filterContext = {}, onToast = () => {}, ensureMapVisible = null) {
   if (typeof ensureMapVisible === 'function') {
     await ensureMapVisible();
