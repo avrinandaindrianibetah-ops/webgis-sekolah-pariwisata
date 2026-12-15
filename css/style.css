@@ -6885,6 +6885,12 @@ html.motion-enabled .reveal-on-scroll.is-visible .island-bar-wis {
   .brand-tag { display: none; }
 
   .hero-banner { min-height: auto; }
+  .hero-scene-img { object-position: 74% 38%; opacity: 0.72; }
+  .hero-scrim {
+    background:
+      linear-gradient(180deg, rgba(4, 11, 26, 0.54) 0%, rgba(4, 11, 26, 0.42) 52%, rgba(4, 11, 26, 0.72) 100%),
+      linear-gradient(90deg, rgba(4, 11, 26, 0.64) 0%, rgba(4, 11, 26, 0.25) 70%, rgba(4, 11, 26, 0.12) 100%);
+  }
   .hero-inner { min-height: auto; padding: 38px 16px 56px; }
   .hero-live-pill { font-size: 0.72rem; padding: 5px 11px; margin-bottom: 14px; }
   .hero-title { font-size: clamp(1.9rem, 8vw, 2.45rem); line-height: 1.12; }
@@ -6897,7 +6903,9 @@ html.motion-enabled .reveal-on-scroll.is-visible .island-bar-wis {
   .scene-tab { font-size: 0.78rem; }
   .scene-tab-num { display: none; }
   .hero-aerial-meta { display: none; }
-  .archipelago-map-stage { min-height: 240px; }
+  .archipelago-map-stage { min-height: 246px; }
+  .arch-island-tag { padding: 4px 8px; font-size: 0.70rem; gap: 5px; }
+  .archipelago-overview-card .card-header-flex { flex-direction: column; align-items: flex-start; gap: 8px; }
 
   .home-stats-strip { margin-top: -24px; padding: 0 16px; }
   .home-stat-col { padding: 15px 14px; }
@@ -6914,8 +6922,10 @@ html.motion-enabled .reveal-on-scroll.is-visible .island-bar-wis {
   .home-footer-right { align-items: flex-start; text-align: left; }
 
   .page-container { padding: 20px 16px 40px; gap: 20px; }
-  .page-header-copy h1 { font-size: 1.3rem; }
+  .page-header-copy h1 { font-size: 1.35rem; }
   .surface-card { padding: 18px; }
+  .surface-card .card-header-flex { flex-wrap: nowrap; align-items: flex-start; gap: 10px; }
+  .surface-card .card-header-flex > div:first-child { min-width: 0; flex: 1; }
 
   .exec-kpi-grid,
   .export-action-grid,
@@ -7103,11 +7113,12 @@ html.motion-enabled .reveal-on-scroll.is-visible .island-bar-wis {
 
   .map-bottom-left-dock,
   .map-bottom-left-dock.drawer-open-offset,
-  .map-bottom-left-dock.gis-open-offset { left: 10px; bottom: 20px; }
+  .map-bottom-left-dock.gis-open-offset { left: 8px; bottom: 24px; gap: 6px; }
 
   #map-workspace.mode-analysis .map-bottom-left-dock { bottom: 68px; }
+  .basemap-trigger { height: 32px; padding: 0 9px; font-size: 0.74rem; gap: 5px; }
   .basemap-popover { width: min(272px, calc(100vw - 20px)); }
-  .map-coord-hud { height: 36px; padding: 0 9px; font-size: 0.72rem; gap: 6px; }
+  .map-coord-hud { height: 32px; padding: 0 7px; font-size: 0.69rem; gap: 5px; }
 
   .map-top-left-dock,
   .map-top-left-dock.drawer-open-offset,
@@ -7178,11 +7189,11 @@ html.motion-enabled .reveal-on-scroll.is-visible .island-bar-wis {
   .compare-select-wrap { width: 100%; flex: 1 1 140px; }
 
   .legend {
-    margin-bottom: 16px !important;
-    min-width: 144px;
-    max-width: 186px;
-    padding: 8px 10px;
-    font-size: 0.7rem;
+    margin-bottom: 18px !important;
+    min-width: 132px;
+    max-width: 178px;
+    padding: 7px 9px;
+    font-size: 0.69rem;
   }
 
   #map-workspace.mode-analysis .legend { margin-bottom: 62px !important; }
@@ -7204,9 +7215,10 @@ html.motion-enabled .reveal-on-scroll.is-visible .island-bar-wis {
     right: 8px;
   }
 
-  .globe-legend {
+  .legend.globe-legend {
     right: 8px;
     bottom: 28px;
+    margin-bottom: 0 !important;
   }
 }
 

@@ -24,8 +24,8 @@
   <!-- MapLibre GL JS v5 CSS (3D Spherical Globe Engine) -->
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.0.0/dist/maplibre-gl.css" crossorigin="">
 
-  <!-- Professional Design System Stylesheet (Relative Path for GitHub Pages) -->
-  <link rel="stylesheet" href="css/style.css">
+  <!-- Professional Design System Stylesheet (Relative Path + Cache Buster for Mobile & Desktop) -->
+  <link rel="stylesheet" href="css/style.css?v=20260415c">
 </head>
 <body>
   <!-- Print-only Header -->
@@ -1447,9 +1447,9 @@
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" crossorigin=""></script>
-  <script src="https://unpkg.com/lucide@latest" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin=""></script>
 
-  <!-- Modular ES Entry Point -->
-  <script type="module" src="js/main.js"></script>
+  <!-- Modular ES Entry Point (Cache Buster for Mobile Browsers) -->
+  <script type="module" src="js/main.js?v=20260415c"></script>
 </body>
 </html>

@@ -628,12 +628,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     mapCore.setBasemap('osm');
   }
 
+  // Tangkap query awal sebelum normalisasi rute agar tautan berbagi lokasi (id/lat/lng) tetap dapat diproses
+  const initialUrlSearch = window.location.search;
+
   // Mulai pada halaman default: Beranda + inisialisasi latar satelit Pulau Siau
-  navigateToPage('home');
+  navigateToPage('home', { skipHistory: true });
+  try {
+    if (!initialUrlSearch) {
+      window.history.replaceState({ sitaroPage: 'home' }, '', window.location.pathname);
+    }
+  } catch {
+    // Abaikan pada origin file://
+  }
   initHeroSatelliteMap();
 
   await loadAllSpatialData();
-  applyUrlPermalinkState();
+  applyUrlPermalinkState(initialUrlSearch);
 
   // =========================================================================
   // PEMUATAN DATA SPASIAL & SINKRONISASI BERANDA
@@ -946,9 +956,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         pt.x = to[0];
         pt.y = to[1];
         const screenPt = pt.matrixTransform(ctm);
-        const relLeft = screenPt.x - stageRect.left;
-        const relTop = screenPt.y - stageRect.top;
-        tagEl.style.left = `${Math.round(relLeft)}px`;
+        const tagW = tagEl.offsetWidth || 88;
+        const rawLeft = screenPt.x - stageRect.left;
+        const clampedLeft = Math.max(8, Math.min(rawLeft, stageRect.width - tagW - 8));
+        const relTop = Math.max(18, Math.min(screenPt.y - stageRect.top, stageRect.height - 18));
+        tagEl.style.left = `${Math.round(clampedLeft)}px`;
         tagEl.style.top = `${Math.round(relTop)}px`;
         tagEl.style.right = 'auto';
         tagEl.style.bottom = 'auto';
@@ -1452,9 +1464,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       pageHistory.push(prevPage);
       if (pageHistory.length > 30) pageHistory.shift();
       try {
-        window.history.pushState({ sitaroPage: target }, '', window.location.pathname + window.location.search);
+        // Selalu gunakan URL bersih tanpa query sisa (?page=map) agar reload/buka ulang di HP & Laptop selalu mulai di Beranda
+        window.history.pushState({ sitaroPage: target }, '', window.location.pathname);
       } catch {
         // Abaikan pada origin file:// yang membatasi pushState
+      }
+    } else if (!options.skipHistory && target === 'home' && window.location.search) {
+      try {
+        window.history.replaceState({ sitaroPage: 'home' }, '', window.location.pathname);
+      } catch {
+        // Abaikan pada origin file://
       }
     }
 
@@ -2149,9 +2168,27 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  function applyUrlPermalinkState() {
-    const params = new URLSearchParams(window.location.search);
+  function applyUrlPermalinkState(rawSearch = window.location.search) {
+    const params = new URLSearchParams(rawSearch || '');
     if (!params.toString()) return;
+
+    const cleanUrl = () => {
+      try {
+        window.history.replaceState({ sitaroPage: state.activePage }, '', window.location.pathname);
+      } catch {
+        // Abaikan pada origin file://
+      }
+    };
+
+    // Jika halaman di-reload biasa (mis. refresh di HP/laptop dengan URL sisa ?page=map), selalu kembali bersih ke Beranda
+    const navEntry = performance.getEntriesByType?.('navigation')?.[0];
+    const isReload = navEntry?.type === 'reload';
+    const pId = params.get('id');
+    if (isReload && !pId) {
+      navigateToPage('home', { skipHistory: true });
+      cleanUrl();
+      return;
+    }
 
     const pPage = params.get('page');
     const pCat = params.get('cat');
@@ -2159,10 +2196,31 @@ document.addEventListener('DOMContentLoaded', async () => {
     const pKec = params.get('kec');
     const pQuery = params.get('q');
     const pBasemap = params.get('basemap');
-    const pId = params.get('id');
+    const pView = params.get('view');
     const pLat = parseFloat(params.get('lat') || '');
     const pLng = parseFloat(params.get('lng') || '');
     const pZoom = parseInt(params.get('z') || '', 10);
+
+    // Bedakan tautan berbagi peta eksplisit (memiliki id/koordinat/filter/3d) vs URL sisa kosong (?page=map) atau tracking (?fbclid, ?utm_*)
+    const hasExplicitMapPayload = Boolean(
+      pId ||
+      (Number.isFinite(pLat) && Number.isFinite(pLng)) ||
+      pView === '3d' ||
+      pCat ||
+      pSubkat ||
+      pKec ||
+      pQuery
+    );
+
+    if (!hasExplicitMapPayload) {
+      if (pPage && ['dashboard', 'analysis', 'data'].includes(pPage)) {
+        navigateToPage(pPage, { skipHistory: true });
+      } else {
+        navigateToPage('home', { skipHistory: true });
+      }
+      cleanUrl();
+      return;
+    }
 
     if (pCat && ['Semua', 'Sekolah', 'Pariwisata'].includes(pCat)) {
       state.category = pCat;
@@ -2182,11 +2240,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const targetPage = pPage && ['home', 'map', 'dashboard', 'analysis', 'data'].includes(pPage)
       ? pPage
-      : (pId || pCat || pKec || Number.isFinite(pLat) ? 'map' : null);
+      : 'map';
 
-    if (targetPage) {
-      navigateToPage(targetPage);
-    }
+    navigateToPage(targetPage, { skipHistory: true });
+    cleanUrl();
 
     const is3DPermalink = params.get('view') === '3d' && (targetPage === 'map' || !targetPage);
     if (is3DPermalink) {
