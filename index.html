@@ -3,7 +3,21 @@
 <head>  
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <title>WebGIS Sitaro — Portal Geospasial Sekolah &amp; Pariwisata Kepulauan Sitaro</title>
+  <script>
+    /* Guard 0ms: pastikan setiap pembukaan tautan (termasuk link lama ?page=map&lat=... atau #map) selalu mendarat bersih di Beranda */
+    (function () {
+      try {
+        if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+        if (window.location.search || window.location.hash) {
+          window.history.replaceState({ sitaroPage: 'home' }, '', window.location.pathname);
+        }
+      } catch (_err) {}
+    })();
+  </script>
   <meta name="description" content="Portal geospasial interaktif pemetaan fasilitas pendidikan dan destinasi pariwisata Kabupaten Kepulauan Siau Tagulandang Biaro (Sitaro).">
 
   <!-- Custom Bespoke Favicon (Kartografi Kepulauan Sitaro) -->
@@ -25,7 +39,7 @@
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.0.0/dist/maplibre-gl.css" crossorigin="">
 
   <!-- Professional Design System Stylesheet (Relative Path + Cache Buster for Mobile & Desktop) -->
-  <link rel="stylesheet" href="css/style.css?v=20260415c">
+  <link rel="stylesheet" href="css/style.css?v=20260415e">
 </head>
 <body>
   <!-- Print-only Header -->
@@ -122,10 +136,10 @@
             <img class="hero-scene-img" src="assets/hero-siau.png" alt="" decoding="async" fetchpriority="high" />
           </div>
           <div class="hero-scene-layer" id="hero-scene-tagulandang" data-scene="tagulandang">
-            <img class="hero-scene-img" src="assets/hero-tagulandang.png" alt="" decoding="async" />
+            <img class="hero-scene-img" src="assets/hero-tagulandang.png" alt="" decoding="async" fetchpriority="low" />
           </div>
           <div class="hero-scene-layer" id="hero-scene-biaro" data-scene="biaro">
-            <img class="hero-scene-img" src="assets/hero-biaro.png" alt="" decoding="async" />
+            <img class="hero-scene-img" src="assets/hero-biaro.png" alt="" decoding="async" fetchpriority="low" />
           </div>
         </div>
         <div class="hero-scrim" aria-hidden="true"></div>
@@ -1436,20 +1450,20 @@
   <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <!-- ====================================================================
-       CDN LIBRARIES (Zero Build Tools Required)
+       CDN LIBRARIES (Deferred Parallel Load — Strict Execution Order, Zero Render Blocking)
        ==================================================================== -->
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
-  <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js" crossorigin=""></script>
-  <script src="https://unpkg.com/maplibre-gl@5.0.0/dist/maplibre-gl.js" crossorigin=""></script>
-  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@7/turf.min.js" crossorigin=""></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js" crossorigin=""></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" crossorigin=""></script>
-  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" crossorigin=""></script>
-  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" crossorigin=""></script>
-  <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin=""></script>
+  <script async src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin="" onload="if(window.lucide)window.lucide.createIcons()"></script>
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script defer src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
+  <script defer src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js" crossorigin=""></script>
+  <script defer src="https://unpkg.com/maplibre-gl@5.0.0/dist/maplibre-gl.js" crossorigin=""></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@turf/turf@7/turf.min.js" crossorigin=""></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js" crossorigin=""></script>
+  <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" crossorigin=""></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" crossorigin=""></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" crossorigin=""></script>
 
   <!-- Modular ES Entry Point (Cache Buster for Mobile Browsers) -->
-  <script type="module" src="js/main.js?v=20260415d"></script>
+  <script type="module" src="js/main.js?v=20260415e"></script>
 </body>
 </html>

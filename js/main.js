@@ -628,22 +628,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     mapCore.setBasemap('osm');
   }
 
-  // Tangkap query awal sebelum normalisasi rute agar tautan berbagi lokasi (id/lat/lng) tetap dapat diproses
-  const initialUrlSearch = window.location.search;
-
-  // Mulai pada halaman default: Beranda + inisialisasi latar satelit Pulau Siau
+  // Selalu mulai dari halaman Beranda secara ketat setiap kali tautan dibuka atau dibuka kembali
   navigateToPage('home', { skipHistory: true });
   try {
-    if (!initialUrlSearch) {
-      window.history.replaceState({ sitaroPage: 'home' }, '', window.location.pathname);
-    }
+    window.history.replaceState({ sitaroPage: 'home' }, '', window.location.pathname);
   } catch {
     // Abaikan pada origin file://
   }
   initHeroSatelliteMap();
+  bindReturnToBerandaLifecycle();
 
   await loadAllSpatialData();
-  applyUrlPermalinkState(initialUrlSearch);
+  applyUrlPermalinkState();
 
   // =========================================================================
   // PEMUATAN DATA SPASIAL & SINKRONISASI BERANDA
@@ -1641,6 +1637,73 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('mobile-nav-toggle')?.setAttribute('aria-expanded', 'false');
   }
 
+  function resetToBerandaClean() {
+    pageHistory.length = 0;
+    closeObjectDetail();
+    closeAllActiveFilterPanels();
+    if (state.viewMode === '3d') {
+      setViewMode('2d');
+    }
+    navigateToPage('home', { skipHistory: true });
+    try {
+      window.history.replaceState({ sitaroPage: 'home' }, '', window.location.pathname);
+    } catch {
+      // Abaikan pada origin file://
+    }
+    const pageHome = document.getElementById('page-home');
+    if (pageHome) pageHome.scrollTop = 0;
+    window.scrollTo(0, 0);
+  }
+
+  function bindReturnToBerandaLifecycle() {
+    let hiddenAt = 0;
+    let expectExternalReturnUntil = 0;
+
+    // Izinkan kembali ke peta bila pengguna baru saja membuka rute Google Maps / tautan luar dari dalam aplikasi
+    document.addEventListener('click', (ev) => {
+      const link = ev.target?.closest?.('a[target="_blank"]');
+      if (link) {
+        expectExternalReturnUntil = Date.now() + 180000; // Grace 3 menit saat cek rute di Google Maps
+      }
+    });
+
+    // 1. Jika browser HP/Laptop memulihkan halaman dari bfcache (kembali / buka tab lama), paksa tampil di Beranda
+    window.addEventListener('pageshow', (ev) => {
+      const navEntry = performance.getEntriesByType?.('navigation')?.[0];
+      if (ev.persisted || navEntry?.type === 'back_forward') {
+        resetToBerandaClean();
+      }
+    });
+
+    // 1b. Jika ada perubahan hash lama (mis. /#map), bersihkan URL dan tetap di Beranda
+    window.addEventListener('hashchange', () => {
+      if (window.location.hash) {
+        resetToBerandaClean();
+      }
+    });
+
+    // 2. Jika pengguna meninggalkan browser/tab HP lalu membuka kembali tab WebGIS tersebut, arahkan ulang bersih ke Beranda
+    window.addEventListener('pagehide', () => {
+      hiddenAt = Date.now();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+      } else if (document.visibilityState === 'visible' && hiddenAt > 0) {
+        const awayMs = Date.now() - hiddenAt;
+        hiddenAt = 0;
+        if (Date.now() < expectExternalReturnUntil) {
+          expectExternalReturnUntil = 0;
+          return;
+        }
+        if (awayMs >= 1500 && state.activePage !== 'home') {
+          resetToBerandaClean();
+        }
+      }
+    });
+  }
+
   function bindTopNavbarAndRouting() {
     document.getElementById('brand-home-btn')?.addEventListener('click', () => navigateToPage('home'));
     document.getElementById('nav-back-btn')?.addEventListener('click', () => handleSmartBack());
@@ -2113,46 +2176,22 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // =========================================================================
-  // SHAREABLE URL PERMALINK (BAGIKAN KONDISI PETA & FILTER)
+  // SHAREABLE PORTAL URL & STRICT BERANDA-FIRST ENTRY GUARD
   // =========================================================================
   function buildShareableUrl() {
-    const url = new URL(window.location.href);
-    const params = new URLSearchParams();
-    params.set('page', state.activePage);
-
-    if (state.category !== 'Semua') params.set('cat', state.category);
-    if (state.subkategori !== 'Semua') params.set('subkat', state.subkategori);
-    if (state.kecamatan !== 'Semua') params.set('kec', state.kecamatan);
-    if (state.searchQuery.trim()) params.set('q', state.searchQuery.trim());
-
-    const activeBasemap = mapCore.getCurrentBasemap();
-    if (activeBasemap && activeBasemap !== 'osm') params.set('basemap', activeBasemap);
-    if (state.selectedDetailId) params.set('id', state.selectedDetailId);
-
-    if (state.activePage === 'map' || state.activePage === 'analysis') {
-      if (state.viewMode === '3d') params.set('view', '3d');
-      const cam = state.viewMode === '3d' ? globe3D.getCameraState() : null;
-      const center = cam ? { lat: cam.lat, lng: cam.lng } : mapCore.map.getCenter();
-      const zoom = cam ? cam.zoom : mapCore.map.getZoom();
-      if (center && Number.isFinite(center.lat) && Number.isFinite(center.lng)) {
-        params.set('lat', center.lat.toFixed(5));
-        params.set('lng', center.lng.toFixed(5));
-        params.set('z', String(Math.round(zoom)));
-      }
+    // Selalu bagikan URL root bersih agar siapa pun yang mengklik tautan (HP maupun Laptop) selalu masuk ke Beranda terlebih dahulu
+    try {
+      const url = new URL(window.location.href);
+      return `${url.origin}${url.pathname}`;
+    } catch {
+      return window.location.href.split('?')[0].split('#')[0];
     }
-
-    url.search = params.toString();
-    return url.toString();
   }
 
   function clearUrlFilterParams() {
-    if (!window.location.search || !window.history || typeof window.history.replaceState !== 'function') return;
+    if ((!window.location.search && !window.location.hash) || !window.history || typeof window.history.replaceState !== 'function') return;
     try {
-      const url = new URL(window.location.href);
-      ['cat', 'subkat', 'kec', 'q', 'id', 'lat', 'lng', 'z'].forEach((k) => url.searchParams.delete(k));
-      const nextSearch = url.searchParams.toString();
-      const nextUrl = `${url.pathname}${nextSearch ? `?${nextSearch}` : ''}${url.hash}`;
-      window.history.replaceState(null, '', nextUrl);
+      window.history.replaceState({ sitaroPage: state.activePage }, '', window.location.pathname);
     } catch (_err) {
       // Abaikan bila dijalankan via protokol file://
     }
@@ -2162,116 +2201,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const shareUrl = buildShareableUrl();
       await copyTextToClipboard(shareUrl);
-      showToast('Tautan kondisi peta berhasil disalin ke clipboard!', 'success');
+      showToast('Tautan portal WebGIS Sitaro berhasil disalin ke clipboard!', 'success');
     } catch (_err) {
-      showToast('Gagal menyalin tautan peta ke clipboard.', 'warning');
+      showToast('Gagal menyalin tautan ke clipboard.', 'warning');
     }
   }
 
-  function applyUrlPermalinkState(rawSearch = window.location.search) {
-    const params = new URLSearchParams(rawSearch || '');
-    if (!params.toString()) return;
-
-    const cleanUrl = () => {
+  function applyUrlPermalinkState() {
+    // Pastikan setiap akses atau pembukaan ulang tautan (termasuk link lama ?page=map&lat=... atau #map) selalu mendarat bersih di Beranda
+    if (window.location.search || window.location.hash) {
       try {
-        window.history.replaceState({ sitaroPage: state.activePage }, '', window.location.pathname);
+        window.history.replaceState({ sitaroPage: 'home' }, '', window.location.pathname);
       } catch {
         // Abaikan pada origin file://
       }
-    };
-
-    // Jika halaman di-reload biasa (mis. refresh di HP/laptop dengan URL sisa ?page=map), selalu kembali bersih ke Beranda
-    const navEntry = performance.getEntriesByType?.('navigation')?.[0];
-    const isReload = navEntry?.type === 'reload';
-    const pId = params.get('id');
-    if (isReload && !pId) {
+    }
+    if (state.activePage !== 'home') {
       navigateToPage('home', { skipHistory: true });
-      cleanUrl();
-      return;
-    }
-
-    const pPage = params.get('page');
-    const pCat = params.get('cat');
-    const pSubkat = params.get('subkat');
-    const pKec = params.get('kec');
-    const pQuery = params.get('q');
-    const pBasemap = params.get('basemap');
-    const pView = params.get('view');
-    const pLat = parseFloat(params.get('lat') || '');
-    const pLng = parseFloat(params.get('lng') || '');
-    const pZoom = parseInt(params.get('z') || '', 10);
-
-    // Bedakan tautan berbagi peta eksplisit (memiliki id/koordinat/filter/3d) vs URL sisa kosong (?page=map) atau tracking (?fbclid, ?utm_*)
-    const hasExplicitMapPayload = Boolean(
-      pId ||
-      (Number.isFinite(pLat) && Number.isFinite(pLng)) ||
-      pView === '3d' ||
-      pCat ||
-      pSubkat ||
-      pKec ||
-      pQuery
-    );
-
-    if (!hasExplicitMapPayload) {
-      if (pPage && ['dashboard', 'analysis', 'data'].includes(pPage)) {
-        navigateToPage(pPage, { skipHistory: true });
-      } else {
-        navigateToPage('home', { skipHistory: true });
-      }
-      cleanUrl();
-      return;
-    }
-
-    if (pCat && ['Semua', 'Sekolah', 'Pariwisata'].includes(pCat)) {
-      state.category = pCat;
-      populateSubkategoriDropdown();
-    }
-    if (pSubkat) state.subkategori = pSubkat;
-    if (pKec) state.kecamatan = normalizeKecamatan(pKec);
-    if (pQuery) state.searchQuery = pQuery;
-
-    if (pCat || pSubkat || pKec || pQuery) {
-      applyFilters();
-    }
-
-    if (pBasemap && CONFIG.BASEMAPS[pBasemap]) {
-      mapCore.setBasemap(pBasemap);
-    }
-
-    const targetPage = pPage && ['home', 'map', 'dashboard', 'analysis', 'data'].includes(pPage)
-      ? pPage
-      : 'map';
-
-    navigateToPage(targetPage, { skipHistory: true });
-    cleanUrl();
-
-    const is3DPermalink = params.get('view') === '3d' && (targetPage === 'map' || !targetPage);
-    if (is3DPermalink) {
-      setTimeout(() => {
-        setViewMode('3d');
-        if (Number.isFinite(pLat) && Number.isFinite(pLng) && Number.isFinite(pZoom)) {
-          setTimeout(() => globe3D.setCamera(pLat, pLng, pZoom), 750);
-        }
-      }, 120);
-    }
-
-    if (pId) {
-      setTimeout(() => {
-        if (mapCore.focusFeature(pId)) {
-          openObjectDetail(pId);
-          state.hasFittedMapOnce = true;
-        }
-      }, 240);
-    } else if (Number.isFinite(pLat) && Number.isFinite(pLng) && Number.isFinite(pZoom)) {
-      setTimeout(() => {
-        mapCore.map.setView([pLat, pLng], Math.min(20, Math.max(8, pZoom)), { animate: false });
-        state.hasFittedMapOnce = true;
-      }, 220);
-    } else if (pKec && targetPage === 'map') {
-      setTimeout(() => {
-        mapCore.fitToKecamatanPolygon(state.kecamatan);
-        state.hasFittedMapOnce = true;
-      }, 220);
     }
   }
 
