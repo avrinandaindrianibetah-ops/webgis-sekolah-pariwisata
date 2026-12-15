@@ -18,7 +18,10 @@ function getIsoDateString() {
 }
 
 function buildExportRows(features) {
-  return (features || []).map((feat, idx) => {
+  const sorted = [...(features || [])].sort((a, b) =>
+    String(a.properties?.ID || '').localeCompare(String(b.properties?.ID || ''), 'id', { numeric: true })
+  );
+  return sorted.map((feat, idx) => {
     const p = feat.properties || {};
     const coords = feat.geometry?.coordinates || [null, null];
     const lat = p.Latitude ?? coords[1] ?? '';

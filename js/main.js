@@ -2882,7 +2882,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const activeOrigin = mapCore.getActiveOrigin();
     const sorted = [...features].sort((a, b) =>
-      String(a.properties?.ID || '').localeCompare(String(b.properties?.ID || ''))
+      String(a.properties?.ID || '').localeCompare(String(b.properties?.ID || ''), 'id', { numeric: true })
     );
 
     tbody.innerHTML = sorted
