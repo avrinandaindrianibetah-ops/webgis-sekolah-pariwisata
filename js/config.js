@@ -21,27 +21,27 @@ export const CONFIG = {
   },
 
   COLORS: {
-    NAVY: '#0B1F4B',
-    BLUE: '#1D5BB3',
-    TEAL: '#1D5BB3',
-    SEKOLAH: '#1D5BB3',
-    PARIWISATA: '#D97706',
-    KABUPATEN_STROKE: '#0F172A',
-    KABUPATEN_STROKE_DARK: '#94A3B8',
-    KECAMATAN_STROKE: '#64748B',
-    KECAMATAN_STROKE_DARK: '#64748B',
-    BUFFER_FILL: '#1D5BB3',
-    BUFFER_STROKE: '#0B1F4B',
-    NEAREST_SEKOLAH: '#1D5BB3',
-    NEAREST_PARIWISATA: '#D97706',
+    NAVY: '#0A2558',
+    BLUE: '#0D6EFD',
+    TEAL: '#0D6EFD',
+    SEKOLAH: '#0D6EFD',
+    PARIWISATA: '#FF6B00',
+    KABUPATEN_STROKE: '#071326',
+    KABUPATEN_STROKE_DARK: '#94B4DA',
+    KECAMATAN_STROKE: '#5F7896',
+    KECAMATAN_STROKE_DARK: '#6B86A6',
+    BUFFER_FILL: '#0D6EFD',
+    BUFFER_STROKE: '#0A2558',
+    NEAREST_SEKOLAH: '#0D6EFD',
+    NEAREST_PARIWISATA: '#FF6B00',
   },
 
-  // Skala gradasi choropleth editorial institusional
+  // Skala gradasi choropleth editorial Biru Terang, Oranye Terang & Kuning
   CHOROPLETH_SCALES: {
-    Semua: ['#F1F5F9', '#CBD5E1', '#6489BF', '#1D5BB3', '#0B1F4B'],
-    Sekolah: ['#EFF6FF', '#BFDBFE', '#60A5FA', '#1D5BB3', '#133A76'],
-    Pariwisata: ['#FFFBEB', '#FDE68A', '#FBBF24', '#D97706', '#92400E'],
-    Kepadatan: ['#F0FDFA', '#99F6E4', '#2DD4BF', '#0F766E', '#115E59'],
+    Semua: ['#EEF5FF', '#BCD8FF', '#6EA8FE', '#0D6EFD', '#0A2558'],
+    Sekolah: ['#EEF5FF', '#BCD8FF', '#6EA8FE', '#0D6EFD', '#0047B3'],
+    Pariwisata: ['#FFF9DB', '#FFE066', '#FFA94D', '#FF6B00', '#B84700'],
+    Kepadatan: ['#EFF6FF', '#93C5FD', '#3B96FF', '#0D6EFD', '#0A2558'],
   },
 
   // Palet harmonis editorial untuk Jenjang Sekolah (Muted Maritime Blue / Slate)

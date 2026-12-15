@@ -9,10 +9,10 @@
   <!-- Custom Bespoke Favicon (Kartografi Kepulauan Sitaro) -->
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
 
-  <!-- Google Fonts: Plus Jakarta Sans (Display/KPI), Inter (UI/Body), & JetBrains Mono (Coordinates/IDs) -->
+  <!-- Bespoke Cartographic & Editorial Typography: Bricolage Grotesque (Display) + IBM Plex Sans (UI/Body) + IBM Plex Mono (Telemetry/Coords) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 
   <!-- Leaflet 1.9.4 CSS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
@@ -45,6 +45,10 @@
        ==================================================================== -->
   <header class="top-navbar" id="top-navbar">
     <div class="nav-left">
+      <button type="button" class="nav-back-btn hidden" id="nav-back-btn" aria-label="Kembali ke halaman sebelumnya" title="Kembali ke Beranda">
+        <i data-lucide="arrow-left" class="icon-xs" aria-hidden="true"></i>
+        <span class="nav-back-label">Kembali</span>
+      </button>
       <button type="button" class="brand-btn" id="brand-home-btn" aria-label="Kembali ke Beranda">
         <div class="brand-mark" aria-hidden="true">
           <svg class="brand-logo-svg" viewBox="0 0 40 40" width="38" height="38" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -102,13 +106,28 @@
   <main class="workspace-viewport" id="workspace-viewport">
 
     <!-- ==================================================================
-         HALAMAN 0 (DEFAULT): BERANDA — FULL-BLEED SATELLITE HERO + STRIP
+         HALAMAN 0 (DEFAULT): BERANDA — CLEAN EDITORIAL HD 3-ISLAND HERO
          ================================================================== -->
     <section class="page-view page-scroll active" id="page-home" aria-label="Beranda Portal WebGIS Sitaro">
+      <!-- Reading Progress Indicator -->
+      <div class="home-scroll-progress" id="home-scroll-progress" aria-hidden="true"></div>
 
-      <!-- A. Full-Bleed Satellite Hero Banner (Citra Satelit Asli Pulau Siau) -->
-      <div class="hero-banner">
-        <div class="hero-bg-map" id="hero-satellite-map" aria-hidden="true"></div>
+      <!-- A. Clean Unobstructed Ultra-HD 3-Island Animated Satellite Hero -->
+      <div class="hero-banner" id="hero-banner" data-active-scene="siau">
+        <div class="hero-atmosphere-glow" aria-hidden="true"></div>
+        <div class="hero-ambient-grid" aria-hidden="true"></div>
+        <!-- 3 Transparent Enlarged Ultra-HD Satellite Island Cutouts (Pulau Siau, Tagulandang, Biaro) -->
+        <div class="hero-scenes-stage" id="hero-scenes-stage" aria-hidden="true">
+          <div class="hero-scene-layer is-active" id="hero-scene-siau" data-scene="siau">
+            <img class="hero-scene-img" src="assets/hero-siau.png" alt="" decoding="async" fetchpriority="high" />
+          </div>
+          <div class="hero-scene-layer" id="hero-scene-tagulandang" data-scene="tagulandang">
+            <img class="hero-scene-img" src="assets/hero-tagulandang.png" alt="" decoding="async" />
+          </div>
+          <div class="hero-scene-layer" id="hero-scene-biaro" data-scene="biaro">
+            <img class="hero-scene-img" src="assets/hero-biaro.png" alt="" decoding="async" />
+          </div>
+        </div>
         <div class="hero-scrim" aria-hidden="true"></div>
 
         <div class="hero-inner">
@@ -118,48 +137,101 @@
               <span class="hero-line hero-line-accent">Sekolah &amp; Pariwisata</span>
               <span class="hero-line">Kepulauan Sitaro</span>
             </h1>
+
             <p class="hero-desc">
-              Sistem Informasi Geografis interaktif yang memetakan 100 titik fasilitas pendidikan dan destinasi pariwisata di 10 kecamatan pada gugus Pulau Siau, Tagulandang, dan Biaro.
+              Portal geospasial interaktif yang memetakan <strong>100 fasilitas pendidikan dan destinasi wisata</strong> di 10 kecamatan pada gugus Pulau Siau, Tagulandang, dan Biaro.
             </p>
+
             <div class="hero-cta-row">
               <button type="button" class="btn-hero-primary" data-page="map">
+                <i data-lucide="map" class="icon-sm" aria-hidden="true"></i>
                 <span>Buka Peta Interaktif</span>
-                <span aria-hidden="true">&rarr;</span>
+                <span class="cta-arrow" aria-hidden="true">&rarr;</span>
               </button>
-              <button type="button" class="btn-hero-glass" id="hero-open-globe-btn">
-                <i data-lucide="globe" class="icon-sm" aria-hidden="true"></i>
+              <button type="button" class="btn-hero-glass btn-hero-globe" id="hero-open-globe-btn">
+                <i data-lucide="globe" class="icon-sm hero-globe-icon" aria-hidden="true"></i>
                 <span>Mode 3D Globe</span>
               </button>
-              <button type="button" class="btn-hero-glass" data-page="dashboard">
-                <span>Lihat Statistik</span>
+            </div>
+          </div>
+
+          <!-- Single Minimalist Bottom Aerial Switcher Bar (Clean, Airy, Zero Clutter) -->
+          <div class="hero-minimal-bar">
+            <div class="hero-scene-tabs" id="hero-scene-switcher" role="tablist" aria-label="Pilih sorotan citra satelit gugus pulau">
+              <button type="button" class="scene-tab is-active" data-scene-target="siau" role="tab" aria-selected="true">
+                <span class="scene-tab-num mono-text">01</span>
+                <span>Pulau Siau</span>
+                <span class="scene-tab-line" aria-hidden="true"><i></i></span>
               </button>
+              <button type="button" class="scene-tab" data-scene-target="tagulandang" role="tab" aria-selected="false">
+                <span class="scene-tab-num mono-text">02</span>
+                <span>Tagulandang</span>
+                <span class="scene-tab-line" aria-hidden="true"><i></i></span>
+              </button>
+              <button type="button" class="scene-tab" data-scene-target="biaro" role="tab" aria-selected="false">
+                <span class="scene-tab-num mono-text">03</span>
+                <span>Pulau Biaro</span>
+                <span class="scene-tab-line" aria-hidden="true"><i></i></span>
+              </button>
+            </div>
+
+            <div class="hero-aerial-meta" id="hero-aerial-caption" aria-live="polite">
+              <strong id="hero-aerial-title">Pulau Siau &bull; Gunung Karangetang</strong>
+              <span class="aerial-sep" aria-hidden="true">&middot;</span>
+              <span class="mono-text" id="hero-aerial-coords">2.75&deg; LU, 125.40&deg; BT</span>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- B. Strip Ringkasan Dataset Horizontal (4 Kolom Sejajar di Bawah Hero) -->
+      <!-- B. Clean Floating 4-Column Metric Strip -->
       <div class="home-stats-strip" aria-label="Ringkasan Dataset Spasial">
         <div class="home-stats-inner">
           <div class="home-stat-col">
+            <div class="home-stat-head">
+              <span class="home-stat-icon icon-total" aria-hidden="true">
+                <i data-lucide="map-pin" class="icon-sm"></i>
+              </span>
+              <span class="home-stat-pill mono-text">100%</span>
+            </div>
             <div class="home-stat-val tabular" id="home-kpi-total">100</div>
             <div class="home-stat-label">Total Objek Terpetakan</div>
-            <div class="home-stat-meta mono-text">WGS 1984 &bull; EPSG:4326</div>
+            <div class="home-stat-meta">Seluruh Kab. Kepulauan Sitaro</div>
           </div>
 
           <div class="home-stat-col">
+            <div class="home-stat-head">
+              <span class="home-stat-icon icon-school" aria-hidden="true">
+                <i data-lucide="graduation-cap" class="icon-sm"></i>
+              </span>
+              <span class="home-stat-pill pill-school mono-text" id="home-school-pct">62%</span>
+            </div>
             <div class="home-stat-val tabular" id="home-kpi-school">62</div>
             <div class="home-stat-label"><span class="dot dot-sekolah"></span> Fasilitas Sekolah</div>
-            <div class="home-stat-meta mono-text">Proporsi <strong id="home-school-pct">62%</strong></div>
+            <div class="home-stat-bar" aria-hidden="true"><span class="home-stat-bar-fill fill-school" id="home-bar-school" style="width: 62%"></span></div>
+            <div class="home-stat-meta">TK/PAUD, SD, SMP, SMA/SMK &amp; PT</div>
           </div>
 
           <div class="home-stat-col">
+            <div class="home-stat-head">
+              <span class="home-stat-icon icon-tourism" aria-hidden="true">
+                <i data-lucide="palmtree" class="icon-sm"></i>
+              </span>
+              <span class="home-stat-pill pill-tourism mono-text" id="home-tourism-pct">38%</span>
+            </div>
             <div class="home-stat-val tabular" id="home-kpi-tourism">38</div>
             <div class="home-stat-label"><span class="dot dot-pariwisata"></span> Destinasi Pariwisata</div>
-            <div class="home-stat-meta mono-text">Proporsi <strong id="home-tourism-pct">38%</strong></div>
+            <div class="home-stat-bar" aria-hidden="true"><span class="home-stat-bar-fill fill-tourism" id="home-bar-tourism" style="width: 38%"></span></div>
+            <div class="home-stat-meta">Alam, Budaya, Buatan, Kuliner &amp; Religi</div>
           </div>
 
           <div class="home-stat-col">
+            <div class="home-stat-head">
+              <span class="home-stat-icon icon-kec" aria-hidden="true">
+                <i data-lucide="compass" class="icon-sm"></i>
+              </span>
+              <span class="home-stat-pill pill-kec mono-text">10 KEC.</span>
+            </div>
             <div class="home-stat-val tabular" id="home-kpi-kec">10</div>
             <div class="home-stat-label">Wilayah Kecamatan</div>
             <div class="home-stat-meta">Terpadat: <strong id="home-densest-highlight">Kec. Siau Timur (17 objek)</strong></div>
@@ -167,92 +239,166 @@
         </div>
       </div>
 
-      <!-- C. Seksi Modul Kerja Utama & Informasi Wilayah -->
-      <div class="home-container">
+      <!-- C. Kontainer Utama Beranda: Ringkas, Lega & Tanpa Duplikasi -->
+      <div class="home-container" id="home-main-content">
 
+        <!-- 1. Modul Kerja Utama (4 Ruang Kerja Bersih) -->
         <div class="home-section">
           <div class="home-section-head">
-            <span class="section-accent-rule" aria-hidden="true"></span>
-            <h2>Modul Kerja Utama</h2>
-            <p>Pilih ruang kerja sesuai kebutuhan eksplorasi peta, statistik wilayah, analisis spasial, atau ekspor laporan.</p>
+            <span class="section-eyebrow mono-text">RUANG KERJA</span>
+            <h2>Modul Utama WebGIS</h2>
+            <p>Akses cepat menuju peta interaktif, ringkasan statistik, analisis spasial, dan studio laporan.</p>
           </div>
 
           <div class="feature-cards-grid">
-            <button type="button" class="feature-card" data-page="map">
+            <button type="button" class="feature-card feature-card-blue" data-page="map">
               <span class="feature-card-top">
-                <span class="feature-index mono-text">01</span>
+                <span class="feature-icon-box icon-box-blue" aria-hidden="true">
+                  <i data-lucide="map" class="icon-md"></i>
+                </span>
                 <span class="feature-top-arrow" aria-hidden="true">&nearr;</span>
               </span>
-              <h3>Peta Interaktif</h3>
-              <p>Telusuri 100 titik sekolah dan pariwisata dengan pencarian, filter berlapis, klaster penanda, rute, dan detail atribut.</p>
-              <span class="feature-link">Buka Peta <span aria-hidden="true">&rarr;</span></span>
+              <h3>Peta Interaktif 2D &amp; 3D</h3>
+              <p>Telusuri 100 titik sekolah dan wisata dengan Globe 3D, filter berlapis, klaster penanda, dan pratinjau citra satelit.</p>
+              <span class="feature-link">Buka Peta <span class="link-arrow" aria-hidden="true">&rarr;</span></span>
             </button>
 
-            <button type="button" class="feature-card" data-page="dashboard">
+            <button type="button" class="feature-card feature-card-amber" data-page="dashboard">
               <span class="feature-card-top">
-                <span class="feature-index mono-text">02</span>
+                <span class="feature-icon-box icon-box-amber" aria-hidden="true">
+                  <i data-lucide="bar-chart-3" class="icon-md"></i>
+                </span>
                 <span class="feature-top-arrow" aria-hidden="true">&nearr;</span>
               </span>
               <h3>Dashboard Statistik</h3>
-              <p>Perbandingan pendidikan dan pariwisata per kecamatan, distribusi jenjang, ringkasan temuan wilayah, serta tabel peringkat.</p>
-              <span class="feature-link">Lihat Statistik <span aria-hidden="true">&rarr;</span></span>
+              <p>Grafik perbandingan sekolah dan pariwisata di 10 kecamatan, proporsi jenjang, serta perbandingan antarkecamatan.</p>
+              <span class="feature-link">Lihat Statistik <span class="link-arrow" aria-hidden="true">&rarr;</span></span>
             </button>
 
-            <button type="button" class="feature-card" data-page="analysis">
+            <button type="button" class="feature-card feature-card-emerald" data-page="analysis">
               <span class="feature-card-top">
-                <span class="feature-index mono-text">03</span>
+                <span class="feature-icon-box icon-box-emerald" aria-hidden="true">
+                  <i data-lucide="layers" class="icon-md"></i>
+                </span>
                 <span class="feature-top-arrow" aria-hidden="true">&nearr;</span>
               </span>
-              <h3>Analisis GIS</h3>
-              <p>Peta tematik choropleth 10 kecamatan, analisis jangkauan buffer (1, 3, 5 km), dan pencarian lokasi terdekat lintas pulau.</p>
-              <span class="feature-link">Mulai Analisis <span aria-hidden="true">&rarr;</span></span>
+              <h3>Analisis Spasial GIS</h3>
+              <p>Peta tematik choropleth, analisis radius buffer 1&ndash;5 km, alat ukur jarak/luas, serta pencarian fasilitas terdekat.</p>
+              <span class="feature-link">Mulai Analisis <span class="link-arrow" aria-hidden="true">&rarr;</span></span>
             </button>
 
-            <button type="button" class="feature-card" data-page="data">
+            <button type="button" class="feature-card feature-card-indigo" data-page="data">
               <span class="feature-card-top">
-                <span class="feature-index mono-text">04</span>
+                <span class="feature-icon-box icon-box-indigo" aria-hidden="true">
+                  <i data-lucide="file-spreadsheet" class="icon-md"></i>
+                </span>
                 <span class="feature-top-arrow" aria-hidden="true">&nearr;</span>
               </span>
               <h3>Data &amp; Laporan</h3>
-              <p>Registri data master 100 lokasi, ekspor Excel 2-sheet dan CSV UTF-8, unduh peta PDF lanskap, serta dokumentasi dataset.</p>
-              <span class="feature-link">Kelola Laporan <span aria-hidden="true">&rarr;</span></span>
+              <p>Tabel master 100 lokasi, ekspor Excel &amp; CSV, unduh peta PDF, serta standar metadata geospasial lengkap.</p>
+              <span class="feature-link">Kelola Laporan <span class="link-arrow" aria-hidden="true">&rarr;</span></span>
             </button>
           </div>
         </div>
 
-        <!-- 3. Seksi Sekilas Wilayah & Sumber Data (2 Kolom Seimbang) -->
+        <!-- 2. Sorotan Lokasi (1 Baris Ringkas = 3 Kartu Lintas Pulau, Tidak Memenuhi Layar) -->
+        <div class="home-section" id="home-featured-section">
+          <div class="home-section-head home-section-head-row">
+            <div>
+              <span class="section-eyebrow mono-text">SOROTAN LOKASI</span>
+              <h2>Cuplikan Lintas 3 Gugus Pulau</h2>
+              <p>Klik kartu untuk langsung menuju lokasi pada peta interaktif.</p>
+            </div>
+            <div class="featured-controls-right">
+              <div class="home-featured-tabs" role="tablist" aria-label="Filter sorotan lokasi beranda">
+                <button type="button" class="featured-tab active" data-featured-filter="Semua" role="tab" aria-selected="true">Semua</button>
+                <button type="button" class="featured-tab" data-featured-filter="Sekolah" role="tab" aria-selected="false">Sekolah</button>
+                <button type="button" class="featured-tab" data-featured-filter="Pariwisata" role="tab" aria-selected="false">Pariwisata</button>
+              </div>
+              <button type="button" class="btn-text-all" data-page="map">
+                <span>Semua 100 lokasi</span>
+                <span aria-hidden="true">&rarr;</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="home-featured-grid" id="home-featured-grid" aria-live="polite">
+            <!-- Diisi otomatis 3 kartu (1 Siau, 1 Tagulandang, 1 Biaro) dari GeoJSON aktual -->
+          </div>
+        </div>
+
+        <!-- 3. Sebaran 3 Gugus Pulau + Peta Vektor Interaktif Bersih (Tanpa Duplikasi Standar Geospasial) -->
         <div class="home-info-grid">
-          <div class="surface-card">
+          <div class="surface-card surface-card-pro">
             <div class="card-header-flex">
               <div>
-                <h2>Cakupan 3 Gugus Pulau Utama</h2>
-                <p>Distribusi fasilitas pendidikan dan objek wisata berdasarkan gugus kepulauan</p>
+                <span class="section-eyebrow mono-text">SEBARAN KEPULAUAN</span>
+                <h2>3 Gugus Pulau Utama</h2>
+                <p>Klik gugus pulau untuk langsung melihat titik sebarannya di peta</p>
               </div>
               <span class="card-code-tag mono-text">3 GUGUS</span>
             </div>
 
             <div class="island-cluster-list" id="home-island-list">
-              <div class="island-row">
-                <div>
-                  <strong>Pulau Siau</strong>
-                  <span>6 Kecamatan (Siau Barat, Timur, Tengah, Utara &amp; Selatan)</span>
+              <button type="button" class="island-row island-row-interactive" data-home-island="siau" data-open-mode="map">
+                <div class="island-row-main">
+                  <div class="island-row-top">
+                    <strong>Pulau Siau</strong>
+                    <span class="count-pill mono-text tabular" id="home-island-siau">58 objek</span>
+                  </div>
+                  <span class="island-row-desc">6 Kecamatan (Siau Barat, Timur, Tengah, Utara &amp; Selatan)</span>
+                  <div class="island-ratio-wrap">
+                    <div class="island-ratio-track" aria-hidden="true">
+                      <span class="island-bar-sek" id="home-island-bar-siau-sek" style="width: 65.5%"></span>
+                      <span class="island-bar-wis" id="home-island-bar-siau-wis" style="width: 34.5%"></span>
+                    </div>
+                    <span class="island-ratio-text mono-text" id="home-island-split-siau">38S / 20W</span>
+                  </div>
                 </div>
-                <span class="count-pill mono-text tabular" id="home-island-siau">- objek</span>
-              </div>
-              <div class="island-row">
-                <div>
-                  <strong>Pulau Tagulandang</strong>
-                  <span>3 Kecamatan (Tagulandang, Tagulandang Utara &amp; Selatan)</span>
+                <span class="island-go-chevron" aria-hidden="true">
+                  <i data-lucide="chevron-right" class="icon-sm"></i>
+                </span>
+              </button>
+
+              <button type="button" class="island-row island-row-interactive" data-home-island="tagulandang" data-open-mode="map">
+                <div class="island-row-main">
+                  <div class="island-row-top">
+                    <strong>Pulau Tagulandang</strong>
+                    <span class="count-pill mono-text tabular" id="home-island-tagulandang">31 objek</span>
+                  </div>
+                  <span class="island-row-desc">3 Kecamatan (Tagulandang, Tagulandang Utara &amp; Selatan)</span>
+                  <div class="island-ratio-wrap">
+                    <div class="island-ratio-track" aria-hidden="true">
+                      <span class="island-bar-sek" id="home-island-bar-tag-sek" style="width: 58.1%"></span>
+                      <span class="island-bar-wis" id="home-island-bar-tag-wis" style="width: 41.9%"></span>
+                    </div>
+                    <span class="island-ratio-text mono-text" id="home-island-split-tag">18S / 13W</span>
+                  </div>
                 </div>
-                <span class="count-pill mono-text tabular" id="home-island-tagulandang">- objek</span>
-              </div>
-              <div class="island-row">
-                <div>
-                  <strong>Pulau Biaro</strong>
-                  <span>1 Kecamatan (Biaro &mdash; Gugus selatan Kepulauan Sitaro)</span>
+                <span class="island-go-chevron" aria-hidden="true">
+                  <i data-lucide="chevron-right" class="icon-sm"></i>
+                </span>
+              </button>
+
+              <button type="button" class="island-row island-row-interactive" data-home-island="biaro" data-open-mode="map">
+                <div class="island-row-main">
+                  <div class="island-row-top">
+                    <strong>Pulau Biaro</strong>
+                    <span class="count-pill mono-text tabular" id="home-island-biaro">11 objek</span>
+                  </div>
+                  <span class="island-row-desc">1 Kecamatan (Biaro &mdash; Gugus selatan Kepulauan Sitaro)</span>
+                  <div class="island-ratio-wrap">
+                    <div class="island-ratio-track" aria-hidden="true">
+                      <span class="island-bar-sek" id="home-island-bar-biaro-sek" style="width: 54.5%"></span>
+                      <span class="island-bar-wis" id="home-island-bar-biaro-wis" style="width: 45.5%"></span>
+                    </div>
+                    <span class="island-ratio-text mono-text" id="home-island-split-biaro">6S / 5W</span>
+                  </div>
                 </div>
-                <span class="count-pill mono-text tabular" id="home-island-biaro">- objek</span>
-              </div>
+                <span class="island-go-chevron" aria-hidden="true">
+                  <i data-lucide="chevron-right" class="icon-sm"></i>
+                </span>
+              </button>
             </div>
 
             <div class="home-quick-shortcuts">
@@ -267,53 +413,59 @@
             </div>
           </div>
 
-          <div class="surface-card">
+          <!-- Clean Theme-Matched Cartographic Archipelago Overview Map (dipindah dari Hero ke tempat semestinya!) -->
+          <div class="surface-card surface-card-pro archipelago-overview-card">
             <div class="card-header-flex">
               <div>
-                <h2>Metadata &amp; Referensi Data</h2>
-                <p>Spesifikasi sumber geospasial dan standar sistem koordinat</p>
+                <span class="section-eyebrow mono-text">PETA SEBARAN</span>
+                <h2>Siluet Kepulauan Sitaro</h2>
+                <p>Klik label pulau untuk langsung meluncur ke tampilan 3D Globe</p>
               </div>
-              <span class="card-code-tag mono-text">RFC 7946</span>
+              <div class="archipelago-legend-inline">
+                <span><i class="dot dot-sekolah"></i>Sekolah</span>
+                <span><i class="dot dot-pariwisata"></i>Wisata</span>
+              </div>
             </div>
 
-            <dl class="home-meta-list">
-              <div class="home-meta-row">
-                <dt>Objek Titik</dt>
-                <dd>Dataset Spasial Sekolah &amp; Pariwisata Kepulauan Sitaro (Google Maps, 2026 &mdash; 100 fitur).</dd>
-              </div>
-              <div class="home-meta-row">
-                <dt>Batas Wilayah</dt>
-                <dd>Peta Rupa Bumi Indonesia (RBI) &mdash; Badan Informasi Geospasial (BIG), 10 Kecamatan &amp; 1 Kabupaten.</dd>
-              </div>
-              <div class="home-meta-row">
-                <dt>Sistem Koordinat</dt>
-                <dd><span class="crs-pill mono-text">WGS 1984</span> <span class="crs-pill mono-text">EPSG:4326</span> <span class="crs-pill mono-text">GeoJSON</span></dd>
-              </div>
-              <div class="home-meta-row">
-                <dt>Pustaka GIS</dt>
-                <dd>Leaflet.js, MapLibre GL JS v5 (3D Globe), MarkerCluster, Leaflet.heat, Turf.js v7, Chart.js, SheetJS, html2canvas &amp; jsPDF.</dd>
-              </div>
-              <div class="home-meta-row">
-                <dt>Kontributor</dt>
-                <dd class="meta-contributor-val">Avrinanda Indriani Betah</dd>
-              </div>
-            </dl>
+            <div class="archipelago-map-stage">
+              <svg id="hero-sitaro-svg" class="archipelago-svg" viewBox="0 0 380 280" role="img" aria-label="Peta sebaran 100 titik pada gugus Pulau Siau, Tagulandang, dan Biaro">
+                <g id="hero-svg-grid"></g>
+                <g id="hero-svg-polygons"></g>
+                <g id="hero-svg-points"></g>
+                <g id="hero-svg-leaders"></g>
+              </svg>
+
+              <button type="button" class="arch-island-tag tag-siau" data-home-island="siau" data-open-mode="3d">
+                <span class="arch-tag-dot"></span>
+                <span>Pulau Siau</span>
+              </button>
+              <button type="button" class="arch-island-tag tag-tagulandang" data-home-island="tagulandang" data-open-mode="3d">
+                <span class="arch-tag-dot dot-amber"></span>
+                <span>Tagulandang</span>
+              </button>
+              <button type="button" class="arch-island-tag tag-biaro" data-home-island="biaro" data-open-mode="3d">
+                <span class="arch-tag-dot dot-emerald"></span>
+                <span>Biaro</span>
+              </button>
+            </div>
           </div>
         </div>
+      </div>
 
-        <!-- 4. Footer Bersih -->
-        <footer class="home-footer">
+      <!-- 4. Seamless Integrated Portal Footer (Bersih 2 Kolom Informasi & Kredit) -->
+      <footer class="home-footer home-footer-pro">
+        <div class="home-footer-inner">
           <div class="home-footer-left">
+            <span class="footer-eyebrow mono-text">PORTAL GEOSPASIAL KEPULAUAN SITARO</span>
             <strong>WebGIS Sekolah &amp; Pariwisata Kabupaten Kepulauan Sitaro</strong>
-            <span>Provinsi Sulawesi Utara &bull; <span class="mono-text">WGS 1984 / EPSG:4326</span></span>
+            <span>Prodi PTIK &bull; Fakultas Teknik Universitas Negeri Manado</span>
           </div>
           <div class="home-footer-right">
             <span class="footer-contributor">Kontributor: <strong>Avrinanda Indriani Betah</strong></span>
-            <span>Dataset Spasial 2026 &amp; Batas Administrasi RBI BIG</span>
+            <span>Kelompok IX &bull; Proyek SIG 2026</span>
           </div>
-        </footer>
-
-      </div>
+        </div>
+      </footer>
     </section>
 
     <!-- ==================================================================
@@ -340,8 +492,8 @@
           </button>
         </div>
 
-        <!-- Tombol Filter Ikon Saja Sejajar Kolom Pencarian (Klik atau Tarik ke Bawah) -->
-        <button type="button" class="filter-trigger-btn" id="mobile-filter-toggle-btn" aria-expanded="false" aria-controls="top-bar-filters-group" aria-label="Filter Data" title="Filter Data (Klik atau tarik ke bawah)">
+        <!-- Tombol Filter Tunggal Sejajar Kolom Pencarian -->
+        <button type="button" class="filter-trigger-btn" id="mobile-filter-toggle-btn" aria-expanded="false" aria-controls="top-bar-filters-group" aria-label="Filter Data" title="Filter Data">
           <svg class="filter-funnel-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
           </svg>
@@ -360,12 +512,7 @@
           <span id="location-drawer-btn-label" class="tabular">(0)</span>
         </button>
 
-        <!-- Handle Tarik Minimalis di Tepi Bawah Bilah (Klik / Tarik ke Bawah) -->
-        <button type="button" class="filter-pull-tab" id="map-filter-pull-handle" aria-label="Tarik ke bawah atau klik untuk membuka panel filter" title="Tarik ke bawah atau klik untuk membuka Filter">
-          <span class="filter-pull-grip" aria-hidden="true"></span>
-        </button>
-
-        <!-- Panel Filter Tarik / Klik (Overlay Bersih di Bawah Bilah Pencarian) -->
+        <!-- Panel Filter Overlay Bersih di Bawah Bilah Pencarian -->
         <div class="top-bar-filters-group filter-tray-panel" id="top-bar-filters-group" aria-hidden="true">
           <div class="filter-tray-inner">
             <div class="filter-field-block">
@@ -409,10 +556,6 @@
               <button type="button" class="btn btn-primary filter-done-btn" id="map-filter-done-btn">Selesai</button>
             </div>
           </div>
-
-          <button type="button" class="filter-tray-grabber" id="map-filter-tray-grabber" aria-label="Tarik ke atas atau klik untuk menutup panel filter" title="Tarik ke atas atau klik untuk menutup Filter">
-            <span class="filter-pull-grip" aria-hidden="true"></span>
-          </button>
         </div>
       </div>
 
@@ -540,7 +683,7 @@
       <!-- ================================================================
            HALAMAN 3: DEDICATED GIS ANALYSIS PANEL (Kiri — 410px, Segmented)
            ================================================================ -->
-      <aside class="floating-panel gis-panel hidden" id="gis-panel" aria-label="Panel Analisis Spasial GIS">
+      <aside class="floating-panel gis-panel panel-collapsed hidden" id="gis-panel" aria-label="Panel Analisis Spasial GIS">
         <button type="button" class="mobile-drawer-handle" data-drawer-toggle="gis-panel" aria-expanded="false">
           <span class="drawer-grabber" aria-hidden="true"></span>
           <span class="drawer-handle-row">
@@ -1113,7 +1256,7 @@
                 >
               </div>
 
-              <button type="button" class="filter-trigger-btn" id="master-filter-toggle-btn" aria-expanded="false" aria-controls="master-filters-tray" aria-label="Filter Data Tabel" title="Filter Data Tabel (Klik atau tarik ke bawah)">
+              <button type="button" class="filter-trigger-btn" id="master-filter-toggle-btn" aria-expanded="false" aria-controls="master-filters-tray" aria-label="Filter Data Tabel" title="Filter Data Tabel">
                 <svg class="filter-funnel-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
                 </svg>
@@ -1125,10 +1268,6 @@
                 <span>Reset</span>
               </button>
             </div>
-
-            <button type="button" class="filter-pull-tab master-pull-tab" id="master-filter-pull-handle" aria-label="Tarik ke bawah atau klik untuk membuka filter tabel" title="Tarik ke bawah atau klik untuk membuka Filter">
-              <span class="filter-pull-grip" aria-hidden="true"></span>
-            </button>
 
             <div class="master-filters-tray filter-tray-panel" id="master-filters-tray" aria-hidden="true">
               <div class="filter-tray-inner">
@@ -1168,10 +1307,6 @@
                   <button type="button" class="btn btn-primary filter-done-btn" id="master-filter-done-btn">Selesai</button>
                 </div>
               </div>
-
-              <button type="button" class="filter-tray-grabber" id="master-filter-tray-grabber" aria-label="Tarik ke atas atau klik untuk menutup filter tabel" title="Tarik ke atas atau klik untuk menutup Filter">
-                <span class="filter-pull-grip" aria-hidden="true"></span>
-              </button>
             </div>
           </div>
 

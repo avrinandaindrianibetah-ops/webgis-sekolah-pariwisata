@@ -148,28 +148,16 @@ export function buildPopupHTML(feature, originPoint = null) {
       </div>
       <div class="popup-body">
         <div class="popup-meta-row">
+          <span class="popup-meta-label">Wilayah</span>
+          <span class="popup-meta-value">${desa !== '-' ? `${desa}, ` : ''}Kec. ${kecamatan}</span>
+        </div>
+        <div class="popup-meta-row">
           <span class="popup-meta-label">Alamat</span>
-          <span class="popup-meta-value">${alamat}</span>
-        </div>
-        <div class="popup-meta-row">
-          <span class="popup-meta-label">Desa / Kel.</span>
-          <span class="popup-meta-value">${desa}</span>
-        </div>
-        <div class="popup-meta-row">
-          <span class="popup-meta-label">Kecamatan</span>
-          <span class="popup-meta-value">${kecamatan}</span>
-        </div>
-        <div class="popup-meta-row">
-          <span class="popup-meta-label">Kabupaten</span>
-          <span class="popup-meta-value">${kabupaten}</span>
+          <span class="popup-meta-value popup-addr-clamp">${alamat}</span>
         </div>
         <div class="popup-meta-row">
           <span class="popup-meta-label">Koordinat</span>
           <span class="popup-meta-value mono-text tabular">${coordText}</span>
-        </div>
-        <div class="popup-meta-row">
-          <span class="popup-meta-label">Sumber</span>
-          <span class="popup-meta-value">${sumber} (${tahun})</span>
         </div>
         ${routeInfoRow}
       </div>
@@ -1102,11 +1090,28 @@ export function createMapCore(options = {}) {
     });
 
     marker.bindPopup(() => buildPopupHTML(feature, getActiveOrigin()), {
-      maxWidth: 320,
-      minWidth: 274,
+      maxWidth: 306,
+      minWidth: 266,
       autoPan: true,
-      autoPanPaddingTopLeft: L.point(24, 48),
-      autoPanPaddingBottomRight: L.point(24, 36),
+      autoPanPaddingTopLeft: L.point(28, 78),
+      autoPanPaddingBottomRight: L.point(64, 74),
+    });
+
+    const syncPopupSafePadding = () => {
+      const popup = marker.getPopup();
+      if (!popup) return;
+      const fit = getAdaptiveFitOptions();
+      popup.options.autoPanPaddingTopLeft = L.point(Math.max(28, fit.paddingTopLeft[0]), 78);
+      popup.options.autoPanPaddingBottomRight = L.point(64, 74);
+    };
+
+    marker.on('click', () => {
+      onMarkerLeave();
+      syncPopupSafePadding();
+    });
+
+    marker.on('popupopen', () => {
+      syncPopupSafePadding();
     });
 
     marker.on('mouseover', () => {
@@ -1118,10 +1123,6 @@ export function createMapCore(options = {}) {
     });
 
     marker.on('mouseout', () => {
-      onMarkerLeave();
-    });
-
-    marker.on('click', () => {
       onMarkerLeave();
     });
 
@@ -1198,6 +1199,12 @@ export function createMapCore(options = {}) {
     }
 
     const openTarget = () => {
+      const popup = marker.getPopup();
+      if (popup) {
+        const fit = getAdaptiveFitOptions();
+        popup.options.autoPanPaddingTopLeft = L.point(Math.max(28, fit.paddingTopLeft[0]), 78);
+        popup.options.autoPanPaddingBottomRight = L.point(64, 74);
+      }
       if (clusteringEnabled && clusterGroup.hasLayer(marker)) {
         clusterGroup.zoomToShowLayer(marker, () => marker.openPopup());
       } else {
@@ -1338,6 +1345,10 @@ export function createMapCore(options = {}) {
     }
   }
 
+  function closePopup() {
+    map.closePopup();
+  }
+
   function invalidateSize() {
     map.invalidateSize({ animate: false });
   }
@@ -1378,6 +1389,7 @@ export function createMapCore(options = {}) {
     fitBoundsAdaptive,
     fitDefaultBounds,
     collapseLayerControl,
+    closePopup,
     locateUser,
     getUserLocation,
     setReferenceOrigin,

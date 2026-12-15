@@ -43,7 +43,7 @@ const state = {
   darkMode: false, // Light Mode + Street OSM default awal
   previousLightBasemap: 'osm',
   locationDrawerOpen: false, // Default TERTUTUP saat membuka Peta Interaktif agar peta 100% luas
-  gisCollapsed: false,
+  gisCollapsed: true, // Default TERTUTUP saat membuka Analisis GIS agar peta 100% luas (klik tombol kiri atas untuk buka)
   choroplethEnabled: false,
   choroplethMetric: 'Semua',
   bufferRadius: 1,
@@ -257,7 +257,53 @@ document.addEventListener('DOMContentLoaded', async () => {
   let analysis = null;
   let dashboard = null;
   let globe3D = null;
-  let heroSatelliteMap = null;
+  const heroSatelliteMaps = new Map();
+  let heroSceneTimer = null;
+  let activeHeroSceneKey = 'siau';
+  let heroSpotlightByIsland = { siau: [], tagulandang: [], biaro: [] };
+  let heroSpotlightIdx = 0;
+  let homeFeaturedFilter = 'Semua';
+  let hasAnimatedHomeHeroOnce = false;
+  const scrollRevealObservers = new Map();
+  const heroExitTimers = new Map();
+  const pageHistory = [];
+  const PAGE_LABELS = {
+    home: 'Beranda',
+    map: 'Peta Interaktif',
+    dashboard: 'Statistik',
+    analysis: 'Analisis GIS',
+    data: 'Data & Laporan',
+  };
+
+  const HERO_ISLAND_SCENES = [
+    {
+      key: 'siau',
+      elId: 'hero-scene-siau',
+      center: [2.745, 125.388],
+      zoom: 13,
+      title: 'Pulau Siau • Gunung Karangetang',
+      desc: 'Gugus Utara • 6 Kecamatan • 58 Objek',
+      coordTag: '2.75° LU, 125.40° BT',
+    },
+    {
+      key: 'tagulandang',
+      elId: 'hero-scene-tagulandang',
+      center: [2.352, 125.402],
+      zoom: 13,
+      title: 'Pulau Tagulandang & Selat Ruang',
+      desc: 'Gugus Tengah • 3 Kecamatan • 31 Objek',
+      coordTag: '2.35° LU, 125.42° BT',
+    },
+    {
+      key: 'biaro',
+      elId: 'hero-scene-biaro',
+      center: [2.108, 125.358],
+      zoom: 13,
+      title: 'Pulau Biaro & Pesisir Selatan',
+      desc: 'Gugus Selatan • 1 Kecamatan • 11 Objek',
+      coordTag: '2.11° LU, 125.37° BT',
+    },
+  ];
   let closeAllActiveFilterPanels = () => {};
   let globeLegendMinimized = window.matchMedia('(max-width: 768px)').matches;
 
@@ -390,40 +436,101 @@ document.addEventListener('DOMContentLoaded', async () => {
     requestAnimationFrame(() => card.classList.add('visible'));
   }
 
-  function initHeroSatelliteMap() {
-    const heroEl = document.getElementById('hero-satellite-map');
-    if (!heroEl || typeof window.L === 'undefined' || heroSatelliteMap) return;
-    try {
-      heroSatelliteMap = window.L.map(heroEl, {
-        center: [2.735, 125.415],
-        zoom: 12,
-        zoomControl: false,
-        attributionControl: false,
-        interactive: false,
-        dragging: false,
-        touchZoom: false,
-        doubleClickZoom: false,
-        scrollWheelZoom: false,
-        boxZoom: false,
-        keyboard: false,
-      });
+  function invalidateHeroSatelliteMaps() {
+    // Pure hardware-accelerated <img> scenes require zero Leaflet resize invalidation
+  }
 
-      window.L.tileLayer('https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
-        subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-        maxZoom: 18,
-        maxNativeZoom: 18,
-        keepBuffer: 2,
-      }).addTo(heroSatelliteMap);
+  function setActiveHeroScene(sceneKey, restartCycle = false) {
+    const scene = HERO_ISLAND_SCENES.find((s) => s.key === sceneKey) || HERO_ISLAND_SCENES[0];
+    if (!scene) return;
+    const prevKey = activeHeroSceneKey;
+    activeHeroSceneKey = scene.key;
 
-      requestAnimationFrame(() => heroSatelliteMap?.invalidateSize({ animate: false }));
-      window.addEventListener('resize', () => {
-        if (state.activePage === 'home' && heroSatelliteMap) {
-          heroSatelliteMap.invalidateSize({ animate: false });
+    // Sinkronkan atmosfer pencahayaan laut & parallax grid sesuai gugus pulau aktif
+    document.getElementById('hero-banner')?.setAttribute('data-active-scene', scene.key);
+
+    // 1. Transisi sinematik bervariasi antar 3 pulau HD (Siau: Drone Push-In, Tagulandang: Orbital Reveal, Biaro: Diagonal Glide)
+    document.querySelectorAll('.hero-scene-layer[data-scene]').forEach((layer) => {
+      const key = layer.dataset.scene;
+      const isAct = key === scene.key;
+      const wasAct = layer.classList.contains('is-active');
+      const img = layer.querySelector('.hero-scene-img');
+
+      if (heroExitTimers.has(key)) {
+        clearTimeout(heroExitTimers.get(key));
+        heroExitTimers.delete(key);
+      }
+
+      if (isAct) {
+        layer.classList.remove('is-exiting');
+        layer.classList.add('is-active');
+        if (img && !prefersReducedMotion()) {
+          img.style.animation = 'none';
+          void img.offsetWidth;
+          img.style.animation = '';
         }
-      });
-    } catch (err) {
-      console.warn('[WebGIS Hero] Gagal memuat peta latar satelit Hero:', err);
+      } else if (wasAct && prevKey !== scene.key && !prefersReducedMotion()) {
+        // Biarkan pulau yang keluar melarut mulus sesuai koreografi masing-masing (nol snap kaku)
+        layer.classList.remove('is-active');
+        layer.classList.add('is-exiting');
+        const t = setTimeout(() => {
+          layer.classList.remove('is-exiting');
+          heroExitTimers.delete(key);
+        }, 1900);
+        heroExitTimers.set(key, t);
+      } else {
+        layer.classList.remove('is-active', 'is-exiting');
+      }
+    });
+
+    // 2. Sinkronkan Scene Switcher Tabs + reset progress bar 7.0 detik
+    document.querySelectorAll('.scene-tab[data-scene-target]').forEach((tab) => {
+      const isAct = tab.dataset.sceneTarget === scene.key;
+      tab.classList.toggle('is-active', isAct);
+      tab.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      const bar = tab.querySelector('.scene-tab-line i');
+      if (bar) {
+        bar.style.animation = 'none';
+        if (isAct && !prefersReducedMotion()) {
+          void bar.offsetWidth;
+          bar.style.animation = '';
+        }
+      }
+    });
+
+    // 3. Sinkronkan caption udara minimalis di tepi bawah Hero
+    const capWrap = document.getElementById('hero-aerial-caption');
+    const titleEl = document.getElementById('hero-aerial-title');
+    const coordsEl = document.getElementById('hero-aerial-coords');
+    if (capWrap && titleEl && coordsEl) {
+      capWrap.classList.add('is-fading');
+      setTimeout(() => {
+        titleEl.textContent = scene.title;
+        coordsEl.textContent = scene.coordTag;
+        capWrap.classList.remove('is-fading');
+      }, 190);
     }
+
+    if (restartCycle) startHeroSceneCycle();
+  }
+
+  function startHeroSceneCycle() {
+    if (heroSceneTimer) {
+      clearInterval(heroSceneTimer);
+      heroSceneTimer = null;
+    }
+    if (prefersReducedMotion()) return;
+    heroSceneTimer = setInterval(() => {
+      if (state.activePage !== 'home') return;
+      const curIdx = HERO_ISLAND_SCENES.findIndex((s) => s.key === activeHeroSceneKey);
+      const nextIdx = (curIdx + 1) % HERO_ISLAND_SCENES.length;
+      if (nextIdx === 0) heroSpotlightIdx += 1;
+      setActiveHeroScene(HERO_ISLAND_SCENES[nextIdx].key, false);
+    }, 7000);
+  }
+
+  function initHeroSatelliteMap() {
+    setActiveHeroScene('siau', true);
   }
 
   const mapCore = createMapCore({
@@ -614,18 +721,33 @@ document.addEventListener('DOMContentLoaded', async () => {
     const tourismPct = total ? ((tourism / total) * 100).toFixed(0) : '0';
 
     const kecCounts = new Map();
-    let siauCount = 0;
-    let tagulandangCount = 0;
-    let biaroCount = 0;
+    let siauSek = 0;
+    let siauWis = 0;
+    let tagSek = 0;
+    let tagWis = 0;
+    let biaroSek = 0;
+    let biaroWis = 0;
 
     features.forEach((f) => {
       const kec = normalizeKecamatan(f.properties?.KECAMATAN);
+      const isSchool = normalizeKategori(f.properties?.KATEGORI) === 'Sekolah';
       kecCounts.set(kec, (kecCounts.get(kec) || 0) + 1);
       const lower = kec.toLowerCase();
-      if (lower.startsWith('siau')) siauCount += 1;
-      else if (lower.startsWith('tagulandang')) tagulandangCount += 1;
-      else if (lower.startsWith('biaro')) biaroCount += 1;
+      if (lower.startsWith('siau')) {
+        if (isSchool) siauSek += 1;
+        else siauWis += 1;
+      } else if (lower.startsWith('tagulandang')) {
+        if (isSchool) tagSek += 1;
+        else tagWis += 1;
+      } else if (lower.startsWith('biaro')) {
+        if (isSchool) biaroSek += 1;
+        else biaroWis += 1;
+      }
     });
+
+    const siauCount = siauSek + siauWis;
+    const tagulandangCount = tagSek + tagWis;
+    const biaroCount = biaroSek + biaroWis;
 
     const sortedKecs = Array.from(kecCounts.entries()).sort((a, b) => b[1] - a[1]);
     const densest = sortedKecs[0];
@@ -634,6 +756,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       const el = document.getElementById(id);
       if (el) el.textContent = String(text);
     };
+    const setBar = (id, pct) => {
+      const el = document.getElementById(id);
+      if (el) el.style.width = `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`;
+    };
 
     setEl('home-kpi-total', total);
     setEl('home-kpi-school', school);
@@ -641,9 +767,32 @@ document.addEventListener('DOMContentLoaded', async () => {
     setEl('home-kpi-kec', kecCounts.size);
     setEl('home-school-pct', `${schoolPct}%`);
     setEl('home-tourism-pct', `${tourismPct}%`);
+    setBar('home-bar-school', total ? (school / total) * 100 : 0);
+    setBar('home-bar-tourism', total ? (tourism / total) * 100 : 0);
+
     setEl('home-island-siau', `${siauCount} objek`);
     setEl('home-island-tagulandang', `${tagulandangCount} objek`);
     setEl('home-island-biaro', `${biaroCount} objek`);
+    setEl('hero-pill-siau', siauCount);
+    setEl('hero-pill-tagulandang', tagulandangCount);
+    setEl('hero-pill-biaro', biaroCount);
+
+    setEl('home-island-split-siau', `${siauSek}S / ${siauWis}W`);
+    setEl('home-island-split-tag', `${tagSek}S / ${tagWis}W`);
+    setEl('home-island-split-biaro', `${biaroSek}S / ${biaroWis}W`);
+
+    if (siauCount > 0) {
+      setBar('home-island-bar-siau-sek', (siauSek / siauCount) * 100);
+      setBar('home-island-bar-siau-wis', (siauWis / siauCount) * 100);
+    }
+    if (tagulandangCount > 0) {
+      setBar('home-island-bar-tag-sek', (tagSek / tagulandangCount) * 100);
+      setBar('home-island-bar-tag-wis', (tagWis / tagulandangCount) * 100);
+    }
+    if (biaroCount > 0) {
+      setBar('home-island-bar-biaro-sek', (biaroSek / biaroCount) * 100);
+      setBar('home-island-bar-biaro-wis', (biaroWis / biaroCount) * 100);
+    }
 
     if (densest) {
       setEl('home-densest-highlight', `Kec. ${densest[0]} (${densest[1]} objek)`);
@@ -661,15 +810,324 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (el) el.dataset.countTarget = String(val);
     });
 
+    // Render Radar Vektor Kepulauan Sitaro + Sorotan Lokasi Beranda dari data GeoJSON aktual
+    renderHeroArchipelagoRadar(state.kabupatenGeoJSON, features);
+    renderHomeFeaturedLocations(homeFeaturedFilter);
+
     if (state.activePage === 'home') {
       animateHomeKpiCounters();
+    }
+  }
+
+  function renderHeroArchipelagoRadar(kabGeoJSON, features) {
+    const polyGroup = document.getElementById('hero-svg-polygons');
+    const ptGroup = document.getElementById('hero-svg-points');
+    const gridGroup = document.getElementById('hero-svg-grid');
+    if (!polyGroup || !ptGroup) return;
+
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const minLng = 125.10;
+    const maxLng = 125.66;
+    const minLat = 2.02;
+    const maxLat = 2.86;
+    const padX = 28;
+    const padY = 18;
+    const w = 380 - padX * 2;
+    const h = 280 - padY * 2;
+
+    const proj = (lng, lat) => {
+      const x = padX + ((lng - minLng) / (maxLng - minLng)) * w;
+      const y = padY + (1 - (lat - minLat) / (maxLat - minLat)) * h;
+      return [x, y];
+    };
+
+    if (gridGroup && !gridGroup.childElementCount) {
+      for (let gx = 48; gx <= 340; gx += 48) {
+        const l = document.createElementNS(svgNS, 'line');
+        l.setAttribute('x1', String(gx));
+        l.setAttribute('y1', '0');
+        l.setAttribute('x2', String(gx));
+        l.setAttribute('y2', '280');
+        l.setAttribute('class', 'svg-grid-line');
+        gridGroup.appendChild(l);
+      }
+      for (let gy = 48; gy <= 240; gy += 48) {
+        const l = document.createElementNS(svgNS, 'line');
+        l.setAttribute('x1', '0');
+        l.setAttribute('y1', String(gy));
+        l.setAttribute('x2', '380');
+        l.setAttribute('y2', String(gy));
+        l.setAttribute('class', 'svg-grid-line');
+        gridGroup.appendChild(l);
+      }
+    }
+
+    polyGroup.innerHTML = '';
+    if (kabGeoJSON?.features?.length) {
+      const addRing = (ring) => {
+        if (!Array.isArray(ring) || ring.length < 3) return;
+        const step = ring.length > 180 ? Math.ceil(ring.length / 180) : 1;
+        const pts = [];
+        for (let i = 0; i < ring.length; i += step) {
+          const [x, y] = proj(ring[i][0], ring[i][1]);
+          pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+        }
+        const poly = document.createElementNS(svgNS, 'polygon');
+        poly.setAttribute('points', pts.join(' '));
+        poly.setAttribute('class', 'svg-poly');
+        polyGroup.appendChild(poly);
+      };
+
+      kabGeoJSON.features.forEach((f) => {
+        const geom = f?.geometry;
+        if (!geom) return;
+        if (geom.type === 'Polygon') addRing(geom.coordinates[0]);
+        else if (geom.type === 'MultiPolygon') geom.coordinates.forEach((p) => addRing(p[0]));
+      });
+    }
+
+    ptGroup.innerHTML = '';
+    if (Array.isArray(features) && features.length) {
+      features.forEach((f) => {
+        const coords = f?.geometry?.coordinates;
+        if (!Array.isArray(coords) || coords.length < 2) return;
+        const [x, y] = proj(coords[0], coords[1]);
+        const isSchool = normalizeKategori(f.properties?.KATEGORI) === 'Sekolah';
+        const c = document.createElementNS(svgNS, 'circle');
+        c.setAttribute('cx', x.toFixed(1));
+        c.setAttribute('cy', y.toFixed(1));
+        c.setAttribute('r', isSchool ? '2.5' : '2.8');
+        c.setAttribute('class', isSchool ? 'svg-pt-sek' : 'svg-pt-wis');
+        ptGroup.appendChild(c);
+      });
+    }
+
+    // Garis penunjuk kartografis tipis + kunci posisi label tepat di samping setiap pulau (nol meleset di semua ukuran layar)
+    const leaderGroup = document.getElementById('hero-svg-leaders');
+    const islandAnchors = [
+      { key: 'siau', cls: '.tag-siau', from: [232, 66], to: [252, 66] },
+      { key: 'tagulandang', cls: '.tag-tagulandang', from: [242, 168], to: [262, 168] },
+      { key: 'biaro', cls: '.tag-biaro', from: [208, 236], to: [228, 236] },
+    ];
+
+    if (leaderGroup) {
+      leaderGroup.innerHTML = '';
+      islandAnchors.forEach(({ from, to }) => {
+        const line = document.createElementNS(svgNS, 'line');
+        line.setAttribute('x1', String(from[0]));
+        line.setAttribute('y1', String(from[1]));
+        line.setAttribute('x2', String(to[0]));
+        line.setAttribute('y2', String(to[1]));
+        line.setAttribute('class', 'svg-leader-line');
+        leaderGroup.appendChild(line);
+
+        const dot = document.createElementNS(svgNS, 'circle');
+        dot.setAttribute('cx', String(from[0]));
+        dot.setAttribute('cy', String(from[1]));
+        dot.setAttribute('r', '2.2');
+        dot.setAttribute('class', 'svg-leader-dot');
+        leaderGroup.appendChild(dot);
+      });
+    }
+
+    const syncArchipelagoTagPositions = () => {
+      const svgEl = document.getElementById('hero-sitaro-svg');
+      const stageEl = svgEl?.closest('.archipelago-map-stage');
+      if (!svgEl || !stageEl) return;
+      const stageRect = stageEl.getBoundingClientRect();
+      if (!stageRect.width || !stageRect.height) return;
+      const ctm = svgEl.getScreenCTM?.();
+      if (!ctm) return;
+
+      islandAnchors.forEach(({ cls, to }) => {
+        const tagEl = stageEl.querySelector(cls);
+        if (!tagEl) return;
+        const pt = svgEl.createSVGPoint();
+        pt.x = to[0];
+        pt.y = to[1];
+        const screenPt = pt.matrixTransform(ctm);
+        const relLeft = screenPt.x - stageRect.left;
+        const relTop = screenPt.y - stageRect.top;
+        tagEl.style.left = `${Math.round(relLeft)}px`;
+        tagEl.style.top = `${Math.round(relTop)}px`;
+        tagEl.style.right = 'auto';
+        tagEl.style.bottom = 'auto';
+      });
+    };
+
+    requestAnimationFrame(syncArchipelagoTagPositions);
+    if (!window._sitaroArchTagResizeBound) {
+      window._sitaroArchTagResizeBound = true;
+      window.addEventListener('resize', () => requestAnimationFrame(syncArchipelagoTagPositions));
+      const stageEl = document.querySelector('.archipelago-map-stage');
+      if (stageEl && typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(() => requestAnimationFrame(syncArchipelagoTagPositions)).observe(stageEl);
+      }
+    }
+  }
+
+  function applyHeroSpotlightFeature(feature, durationMs = 6400) {
+    if (!feature) return;
+    const btn = document.getElementById('hero-spotlight-btn');
+    const catEl = document.getElementById('hero-spotlight-cat');
+    const coordsEl = document.getElementById('hero-spotlight-coords');
+    const nameEl = document.getElementById('hero-spotlight-name');
+    const subEl = document.getElementById('hero-spotlight-sub');
+    const progEl = document.getElementById('hero-spotlight-progress');
+    if (!btn || !nameEl) return;
+
+    const props = feature.properties || {};
+    const [lng, lat] = feature.geometry?.coordinates || [125.38, 2.65];
+    const isSchool = normalizeKategori(props.KATEGORI) === 'Sekolah';
+    const subkat = props.SUB_KAT || (isSchool ? 'Sekolah' : 'Pariwisata');
+    const kec = normalizeKecamatan(props.KECAMATAN);
+    const coordStr = `${Number(lat).toFixed(5)}° LU, ${Number(lng).toFixed(5)}° BT`;
+
+    btn.classList.add('is-switching');
+    setTimeout(() => {
+      btn.dataset.featureId = props.ID || '';
+      if (catEl) {
+        catEl.textContent = subkat;
+        catEl.classList.toggle('is-school', isSchool);
+      }
+      if (coordsEl) coordsEl.textContent = coordStr;
+      nameEl.textContent = props.NAMA_OBJEK || 'Objek Pemetaan';
+      if (subEl) subEl.textContent = `Kec. ${kec} • ${isSchool ? 'Fasilitas Pendidikan' : 'Destinasi Pariwisata'}`;
+
+      if (progEl && !prefersReducedMotion()) {
+        progEl.style.transition = 'none';
+        progEl.style.transform = 'scaleX(0)';
+        void progEl.offsetWidth;
+        progEl.style.transition = `transform ${(durationMs / 1000).toFixed(1)}s linear`;
+        progEl.style.transform = 'scaleX(1)';
+      }
+      btn.classList.remove('is-switching');
+    }, 170);
+  }
+
+  function renderHomeFeaturedLocations(filterCat = 'Semua') {
+    const grid = document.getElementById('home-featured-grid');
+    if (!grid || !state.allFeatures.length) return;
+    homeFeaturedFilter = filterCat;
+
+    const pool =
+      filterCat === 'Semua'
+        ? state.allFeatures
+        : state.allFeatures.filter((f) => normalizeKategori(f.properties?.KATEGORI) === filterCat);
+
+    // Pilih tepat 3 kartu ringkas lintas 3 gugus pulau (1 Siau, 1 Tagulandang, 1 Biaro) agar Beranda lega & tidak penuh
+    const selected = [];
+    const pickDiverse = (list, limit) => {
+      const buckets = { siau: [], tag: [], biaro: [] };
+      list.forEach((f) => {
+        const k = normalizeKecamatan(f.properties?.KECAMATAN).toLowerCase();
+        if (k.startsWith('siau')) buckets.siau.push(f);
+        else if (k.startsWith('tagulandang')) buckets.tag.push(f);
+        else buckets.biaro.push(f);
+      });
+      const order = ['siau', 'tag', 'biaro'];
+      let round = 0;
+      while (selected.length < limit && round < 20) {
+        let addedAny = false;
+        for (const key of order) {
+          const item = buckets[key][round];
+          if (item && selected.length < limit && !selected.includes(item)) {
+            selected.push(item);
+            addedAny = true;
+          }
+        }
+        if (!addedAny) break;
+        round += 1;
+      }
+    };
+
+    if (filterCat === 'Semua') {
+      const siauHighlight =
+        pool.find((f) => /Puncak Laine/i.test(f.properties?.NAMA_OBJEK || '')) ||
+        pool.find((f) => normalizeKecamatan(f.properties?.KECAMATAN).toLowerCase().startsWith('siau'));
+      const tagHighlight =
+        pool.find((f) => /SMP Negeri 1 Tagulandang|SMK N 1 Tagulandang/i.test(f.properties?.NAMA_OBJEK || '')) ||
+        pool.find((f) => normalizeKecamatan(f.properties?.KECAMATAN).toLowerCase().startsWith('tagulandang'));
+      const biaroHighlight =
+        pool.find((f) => /Wira Beach/i.test(f.properties?.NAMA_OBJEK || '')) ||
+        pool.find((f) => normalizeKecamatan(f.properties?.KECAMATAN).toLowerCase().startsWith('biaro'));
+      [siauHighlight, tagHighlight, biaroHighlight].forEach((f) => {
+        if (f && !selected.includes(f)) selected.push(f);
+      });
+      if (selected.length < 3) pickDiverse(pool, 3);
+    } else {
+      pickDiverse(pool, 3);
+    }
+
+    grid.innerHTML = selected
+      .map((feature, idx) => {
+        const p = feature.properties || {};
+        const [lng, lat] = feature.geometry?.coordinates || [0, 0];
+        const subKat = p.SUB_KAT || p.KATEGORI || '';
+        const vis = getCategoryVisual(p.KATEGORI, subKat);
+        const imgInfo = getLocationImageInfo(feature);
+        const kec = normalizeKecamatan(p.KECAMATAN);
+        const nama = p.NAMA_OBJEK || 'Objek Pemetaan';
+        const addr = p.ALAMAT || `${p.DESA_KEL ? p.DESA_KEL + ', ' : ''}Kec. ${kec}, Kab. Kep. Sitaro`;
+        return `
+          <button type="button" class="featured-loc-card" data-featured-id="${escapeHTML(p.ID || '')}" style="--card-stagger: ${idx * 55}ms">
+            <div class="featured-loc-media">
+              <img class="featured-loc-img" src="${escapeHTML(imgInfo.url)}" alt="${escapeHTML(nama)}" loading="lazy" decoding="async" />
+              <div class="featured-loc-scrim" aria-hidden="true"></div>
+              ${imgInfo.isSatellite ? '<div class="featured-loc-reticle" aria-hidden="true"></div>' : ''}
+              <div class="featured-loc-badges">
+                <span class="featured-cat-pill" style="--pill-bg: ${escapeHTML(vis.color || '#1D5BB3')}">${escapeHTML(vis.label || subKat || p.KATEGORI)}</span>
+                <span class="featured-id-pill">${escapeHTML(p.ID || '')}</span>
+              </div>
+              <span class="featured-sat-tag">${imgInfo.isSatellite ? 'Citra Satelit • Z16' : 'Pratinjau Lokasi'}</span>
+            </div>
+            <div class="featured-loc-body">
+              <span class="featured-loc-kec">Kec. ${escapeHTML(kec)}</span>
+              <div class="featured-loc-title">${escapeHTML(nama)}</div>
+              <div class="featured-loc-addr">${escapeHTML(addr)}</div>
+              <div class="featured-loc-footer">
+                <span class="featured-loc-coords">${Number(lat).toFixed(4)}° LU, ${Number(lng).toFixed(4)}° BT</span>
+                <span class="featured-loc-cta">Lihat di Peta <span aria-hidden="true">&rarr;</span></span>
+              </div>
+            </div>
+          </button>
+        `;
+      })
+      .join('');
+
+    grid.querySelectorAll('.featured-loc-card[data-featured-id]').forEach((card) => {
+      card.addEventListener('click', () => {
+        const id = card.dataset.featuredId;
+        if (!id) return;
+        navigateToPage('map');
+        setTimeout(() => openObjectDetail(id), 140);
+      });
+    });
+  }
+
+  function jumpHomeToIsland(islandKey, openMode = 'map') {
+    const safeKey = ['siau', 'tagulandang', 'biaro'].includes(islandKey) ? islandKey : 'all';
+    if (state.kecamatan !== 'Semua') {
+      state.kecamatan = 'Semua';
+      clearUrlFilterParams();
+      applyFilters();
+    }
+    navigateToPage('map');
+    document.querySelectorAll('.island-jump-btn[data-island]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.island === safeKey);
+    });
+    if (openMode === '3d') {
+      setViewMode('3d');
+      setTimeout(() => globe3D?.flyToIsland(safeKey), 420);
+    } else {
+      if (state.viewMode === '3d') setViewMode('2d');
+      setTimeout(() => mapCore.fitToIslandCluster(safeKey), 240);
     }
   }
 
   // =========================================================================
   // ANIMASI BERANDA & SCROLL-REVEAL HALAMAN (BERANDA + STATISTIK)
   // =========================================================================
-  const scrollRevealObservers = new Map();
 
   function prefersReducedMotion() {
     return (
@@ -714,11 +1172,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     document.documentElement.classList.add('motion-enabled');
 
-    // Replay animasi masuk Hero Beranda secara halus
+    // Replay animasi masuk Hero Beranda secara halus (hindari reset ganda saat initial boot)
     if (pageId === 'page-home') {
-      pageEl.classList.remove('home-anim-ready');
-      void pageEl.offsetWidth;
-      requestAnimationFrame(() => pageEl.classList.add('home-anim-ready'));
+      if (!hasAnimatedHomeHeroOnce || !pageEl.classList.contains('home-anim-ready')) {
+        hasAnimatedHomeHeroOnce = true;
+        pageEl.classList.remove('home-anim-ready');
+        void pageEl.offsetWidth;
+        requestAnimationFrame(() => pageEl.classList.add('home-anim-ready'));
+      }
     }
 
     const oldObs = scrollRevealObservers.get(pageId);
@@ -733,8 +1194,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             { sel: '.home-stat-col', stagger: 75 },
             { sel: '.home-section-head', stagger: 0 },
             { sel: '.feature-card', stagger: 85 },
+            { sel: '#home-featured-grid', stagger: 0 },
             { sel: '.home-info-grid .surface-card', stagger: 100 },
-            { sel: '.island-row', stagger: 65 },
+            { sel: '.island-row', stagger: 75 },
             { sel: '.home-footer', stagger: 0 },
           ]
         : [
@@ -828,15 +1290,176 @@ document.addEventListener('DOMContentLoaded', async () => {
       navigateToPage('map');
       showToast('Menampilkan 38 Destinasi Pariwisata di Kepulauan Sitaro.', 'info');
     });
+
+    // Tombol Scroll Cue di bagian bawah Hero
+    document.getElementById('hero-scroll-cue')?.addEventListener('click', () => {
+      const pageHome = document.getElementById('page-home');
+      const target = document.getElementById('home-main-content');
+      if (pageHome && target) {
+        pageHome.scrollTo({ top: target.offsetTop - 24, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+      }
+    });
+
+    // Footer shortcut langsung ke Mode 3D Globe
+    document.getElementById('footer-open-globe-btn')?.addEventListener('click', () => {
+      navigateToPage('map');
+      setViewMode('3d');
+    });
+
+    // Klik kartu Spotlight di Hero Radar Deck -> langsung buka detail lokasi di peta
+    document.getElementById('hero-spotlight-btn')?.addEventListener('click', (e) => {
+      const id = e.currentTarget?.dataset?.featureId;
+      if (!id) {
+        navigateToPage('map');
+        return;
+      }
+      navigateToPage('map');
+      setTimeout(() => openObjectDetail(id), 140);
+    });
+
+    // Seluruh tombol lompat cepat gugus pulau di Beranda (Peta Siluet & 3 Gugus Pulau) + hover highlight sinkron
+    document.querySelectorAll('[data-home-island]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const islandKey = btn.dataset.homeIsland || 'all';
+        const mode = btn.dataset.openMode || 'map';
+        jumpHomeToIsland(islandKey, mode);
+      });
+      if (btn.classList.contains('island-row-interactive')) {
+        btn.addEventListener('mouseenter', () => {
+          const key = btn.dataset.homeIsland;
+          document.querySelectorAll('.arch-island-tag[data-home-island]').forEach((t) => {
+            t.classList.toggle('is-highlighted', t.dataset.homeIsland === key);
+          });
+        });
+        btn.addEventListener('mouseleave', () => {
+          document.querySelectorAll('.arch-island-tag.is-highlighted').forEach((t) => {
+            t.classList.remove('is-highlighted');
+          });
+        });
+      }
+    });
+
+    // Tombol Scene Switcher 3 Pulau Minimalis di Hero (01 Pulau Siau / 02 Tagulandang / 03 Pulau Biaro)
+    document.querySelectorAll('.scene-tab[data-scene-target]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const targetScene = tab.dataset.sceneTarget;
+        if (targetScene) setActiveHeroScene(targetScene, true);
+      });
+    });
+
+    // Filter tabs Sorotan Lokasi Kepulauan Sitaro (Semua / Sekolah / Pariwisata)
+    document.querySelectorAll('.featured-tab[data-featured-filter]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const nextFilter = tab.dataset.featuredFilter || 'Semua';
+        document.querySelectorAll('.featured-tab[data-featured-filter]').forEach((t) => {
+          const isAct = t === tab;
+          t.classList.toggle('active', isAct);
+          t.setAttribute('aria-selected', isAct ? 'true' : 'false');
+        });
+        renderHomeFeaturedLocations(nextFilter);
+      });
+    });
+
+    // Reading Progress Indicator di bagian atas Beranda
+    const pageHome = document.getElementById('page-home');
+    const progressEl = document.getElementById('home-scroll-progress');
+    if (pageHome && progressEl) {
+      let ticking = false;
+      pageHome.addEventListener(
+        'scroll',
+        () => {
+          if (ticking) return;
+          ticking = true;
+          requestAnimationFrame(() => {
+            const maxScroll = Math.max(1, pageHome.scrollHeight - pageHome.clientHeight);
+            const ratio = Math.min(1, Math.max(0, pageHome.scrollTop / maxScroll));
+            progressEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+            ticking = false;
+          });
+        },
+        { passive: true }
+      );
+    }
+
+    // Desktop Fine-Pointer Pro Micro-Interactions: 3D Parallax Radar Deck + Spotlight Glow pada Feature Cards
+    const supportsHover =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(hover: hover) and (pointer: fine)').matches &&
+      !prefersReducedMotion();
+
+    if (supportsHover) {
+      const radarDeck = document.getElementById('hero-radar-deck');
+      if (radarDeck) {
+        let rafId = null;
+        radarDeck.addEventListener('mousemove', (e) => {
+          if (rafId) return;
+          rafId = requestAnimationFrame(() => {
+            const r = radarDeck.getBoundingClientRect();
+            const nx = (e.clientX - r.left) / r.width - 0.5;
+            const ny = (e.clientY - r.top) / r.height - 0.5;
+            radarDeck.style.transform = `rotateY(${(nx * 7).toFixed(2)}deg) rotateX(${(-ny * 6).toFixed(2)}deg)`;
+            rafId = null;
+          });
+        });
+        radarDeck.addEventListener('mouseleave', () => {
+          radarDeck.style.transform = '';
+        });
+      }
+
+      document.querySelectorAll('#page-home .feature-card').forEach((card) => {
+        card.addEventListener('mousemove', (e) => {
+          const r = card.getBoundingClientRect();
+          card.style.setProperty('--mx', `${(e.clientX - r.left).toFixed(0)}px`);
+          card.style.setProperty('--my', `${(e.clientY - r.top).toFixed(0)}px`);
+        });
+      });
+    }
   }
 
   // =========================================================================
-  // ROUTER 5 HALAMAN PENUH (BERANDA DEFAULT + SINGLE PERSISTENT MAP)
+  // ROUTER 5 HALAMAN PENUH + RIWAYAT NAVIGASI TOMBOL KEMBALI
   // =========================================================================
-  function navigateToPage(pageKey) {
+  function updateBackButtonUI() {
+    const backBtn = document.getElementById('nav-back-btn');
+    if (!backBtn) return;
+    const isSubPage = state.activePage !== 'home';
+    backBtn.classList.toggle('hidden', !isSubPage);
+    if (isSubPage) {
+      const prevKey = pageHistory.length > 0 ? pageHistory[pageHistory.length - 1] : 'home';
+      const prevLabel = PAGE_LABELS[prevKey] || 'Beranda';
+      backBtn.title = `Kembali ke ${prevLabel}`;
+      backBtn.setAttribute('aria-label', `Kembali ke ${prevLabel}`);
+    }
+  }
+
+  function handleSmartBack() {
+    const detailDrawer = document.getElementById('object-detail-drawer');
+    if (state.activePage === 'map' && detailDrawer?.classList.contains('open')) {
+      closeObjectDetail();
+      return;
+    }
+    const prev = pageHistory.length > 0 ? pageHistory.pop() : 'home';
+    navigateToPage(prev || 'home', { fromBack: true });
+  }
+
+  function navigateToPage(pageKey, options = {}) {
     const allowed = ['home', 'map', 'dashboard', 'analysis', 'data'];
     const target = allowed.includes(pageKey) ? pageKey : 'home';
+    const prevPage = state.activePage;
+
+    if (!options.fromBack && !options.skipHistory && prevPage && prevPage !== target) {
+      pageHistory.push(prevPage);
+      if (pageHistory.length > 30) pageHistory.shift();
+      try {
+        window.history.pushState({ sitaroPage: target }, '', window.location.pathname + window.location.search);
+      } catch {
+        // Abaikan pada origin file:// yang membatasi pushState
+      }
+    }
+
     state.activePage = target;
+    updateBackButtonUI();
     closeAllActiveFilterPanels();
 
     // Sinkronisasi pill navigasi desktop & mobile
@@ -861,15 +1484,29 @@ document.addEventListener('DOMContentLoaded', async () => {
     const locDrawer = document.getElementById('location-drawer');
     const gisPanel = document.getElementById('gis-panel');
 
+    // Tutup popup Leaflet & hover card lama saat berpindah halaman agar tidak pernah tertinggal/berlapis di halaman lain
+    mapCore.closePopup();
+    hideMapHoverCard(true);
+
     if (target === 'analysis' && state.viewMode === '3d') {
       setViewMode('2d');
     }
 
     const isMapPage = target === 'map' || target === 'analysis';
+    if (target !== 'home') hasAnimatedHomeHeroOnce = false;
     pageHome?.classList.toggle('hidden', target !== 'home');
     mapWorkspace?.classList.toggle('hidden', !isMapPage);
     pageDashboard?.classList.toggle('hidden', target !== 'dashboard');
     pageData?.classList.toggle('hidden', target !== 'data');
+
+    // Halus page-entering micro-transition saat pindah halaman
+    const activeSection =
+      target === 'home' ? pageHome : isMapPage ? mapWorkspace : target === 'dashboard' ? pageDashboard : pageData;
+    if (activeSection && !prefersReducedMotion()) {
+      activeSection.classList.remove('page-entering');
+      void activeSection.offsetWidth;
+      activeSection.classList.add('page-entering');
+    }
 
     if (isMapPage) {
       mapWorkspace?.classList.toggle('mode-analysis', target === 'analysis');
@@ -902,7 +1539,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (mapCore.isMeasureActive()) mapCore.setMeasureActive(false);
       if (pageHome) pageHome.scrollTop = 0;
       requestAnimationFrame(() => {
-        heroSatelliteMap?.invalidateSize({ animate: false });
+        invalidateHeroSatelliteMaps();
         triggerPageScrollReveal('page-home');
       });
     } else if (target === 'dashboard') {
@@ -987,6 +1624,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function bindTopNavbarAndRouting() {
     document.getElementById('brand-home-btn')?.addEventListener('click', () => navigateToPage('home'));
+    document.getElementById('nav-back-btn')?.addEventListener('click', () => handleSmartBack());
+    window.addEventListener('popstate', (ev) => {
+      const targetPage = ev.state?.sitaroPage;
+      if (targetPage && targetPage !== state.activePage) {
+        if (pageHistory.length > 0) pageHistory.pop();
+        navigateToPage(targetPage, { fromBack: true });
+      } else if (state.activePage !== 'home') {
+        handleSmartBack();
+      }
+    });
+    updateBackButtonUI();
+
     document.getElementById('hero-open-globe-btn')?.addEventListener('click', () => {
       navigateToPage('map');
       setTimeout(() => setViewMode('3d'), 80);
@@ -1265,18 +1914,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     const closeMapFilterTray = bindCollapsibleFilterTray({
       shellEl: topBar,
       toggleBtn: document.getElementById('mobile-filter-toggle-btn'),
-      pullHandle: document.getElementById('map-filter-pull-handle'),
+      pullHandle: null,
       trayEl: document.getElementById('top-bar-filters-group'),
-      grabberEl: document.getElementById('map-filter-tray-grabber'),
+      grabberEl: null,
       doneBtn: document.getElementById('map-filter-done-btn'),
     });
 
     bindCollapsibleFilterTray({
       shellEl: document.getElementById('master-filter-shell'),
       toggleBtn: document.getElementById('master-filter-toggle-btn'),
-      pullHandle: document.getElementById('master-filter-pull-handle'),
+      pullHandle: null,
       trayEl: document.getElementById('master-filters-tray'),
-      grabberEl: document.getElementById('master-filter-tray-grabber'),
+      grabberEl: null,
       doneBtn: document.getElementById('master-filter-done-btn'),
     });
 

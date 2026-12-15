@@ -43,11 +43,11 @@ export function createDashboard(options = {}) {
       title: isDark ? '#FFFFFF' : '#091326',
       muted: isDark ? '#E2E8F0' : '#1E293B',
       grid: isDark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.10)',
-      surface: isDark ? '#111B2E' : '#FFFFFF',
-      tooltipBg: isDark ? '#0B1220' : '#091326',
-      tooltipBorder: isDark ? 'rgba(148, 163, 184, 0.28)' : 'rgba(255, 255, 255, 0.18)',
-      sekolah: isDark ? '#3B82F6' : '#1D5BB3',
-      pariwisata: isDark ? '#FBBF24' : '#F59E0B',
+      surface: isDark ? '#101B30' : '#FFFFFF',
+      tooltipBg: isDark ? '#0A111F' : '#071326',
+      tooltipBorder: isDark ? 'rgba(148, 178, 218, 0.28)' : 'rgba(255, 255, 255, 0.18)',
+      sekolah: isDark ? '#3B96FF' : '#0D6EFD',
+      pariwisata: isDark ? '#FF8524' : '#FF6B00',
     };
   }
 
@@ -60,7 +60,7 @@ export function createDashboard(options = {}) {
     currentIsDark = isDark;
     if (typeof window.Chart !== 'undefined') {
       const tc = getThemeColors(currentIsDark);
-      window.Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
+      window.Chart.defaults.font.family = "'IBM Plex Sans', system-ui, sans-serif";
       window.Chart.defaults.font.weight = '700';
       window.Chart.defaults.font.size = 13;
       window.Chart.defaults.color = tc.text;
@@ -325,7 +325,7 @@ export function createDashboard(options = {}) {
               usePointStyle: true,
               pointStyle: 'rectRounded',
               padding: 18,
-              font: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 13.5, weight: '700' },
+              font: { family: "'Bricolage Grotesque', system-ui, sans-serif", size: 13.5, weight: '700' },
             },
           },
           tooltip: {
@@ -334,8 +334,8 @@ export function createDashboard(options = {}) {
             borderWidth: 1,
             padding: 11,
             cornerRadius: 6,
-            titleFont: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 14, weight: '800' },
-            bodyFont: { family: "'Inter', system-ui, sans-serif", size: 13, weight: '700' },
+            titleFont: { family: "'Bricolage Grotesque', system-ui, sans-serif", size: 14, weight: '800' },
+            bodyFont: { family: "'IBM Plex Sans', system-ui, sans-serif", size: 13, weight: '700' },
             callbacks: {
               afterBody: (items) => {
                 if (!items.length) return '';
@@ -352,7 +352,7 @@ export function createDashboard(options = {}) {
               autoSkip: false,
               maxRotation: 24,
               minRotation: 0,
-              font: { family: "'Inter', system-ui, sans-serif", size: 12.5, weight: '700' },
+              font: { family: "'IBM Plex Sans', system-ui, sans-serif", size: 12.5, weight: '700' },
             },
             grid: { display: false },
             border: { display: false },
@@ -362,7 +362,7 @@ export function createDashboard(options = {}) {
             ticks: {
               color: tc.text,
               stepSize: 2,
-              font: { family: "'Inter', system-ui, sans-serif", size: 12.5, weight: '700' },
+              font: { family: "'IBM Plex Sans', system-ui, sans-serif", size: 12.5, weight: '700' },
             },
             grid: { color: tc.grid },
             border: { display: false },
@@ -503,8 +503,8 @@ export function createDashboard(options = {}) {
             borderWidth: 1,
             padding: 11,
             cornerRadius: 6,
-            titleFont: { family: "'Plus Jakarta Sans', system-ui, sans-serif", size: 13.5, weight: '800' },
-            bodyFont: { family: "'Inter', system-ui, sans-serif", size: 13, weight: '700' },
+            titleFont: { family: "'Bricolage Grotesque', system-ui, sans-serif", size: 13.5, weight: '800' },
+            bodyFont: { family: "'IBM Plex Sans', system-ui, sans-serif", size: 13, weight: '700' },
             callbacks: {
               title: (ctxItems) => (ctxItems[0] ? items[ctxItems[0].dataIndex]?.label || '' : ''),
               label: (ctx) => {
@@ -521,7 +521,7 @@ export function createDashboard(options = {}) {
             ticks: {
               color: tc.text,
               precision: 0,
-              font: { family: "'Inter', system-ui, sans-serif", size: 12.5, weight: '700' },
+              font: { family: "'IBM Plex Sans', system-ui, sans-serif", size: 12.5, weight: '700' },
             },
             grid: { color: tc.grid },
             border: { display: false },
@@ -529,7 +529,7 @@ export function createDashboard(options = {}) {
           y: {
             ticks: {
               color: tc.title,
-              font: { family: "'Inter', system-ui, sans-serif", size: 13.5, weight: '700' },
+              font: { family: "'IBM Plex Sans', system-ui, sans-serif", size: 13.5, weight: '700' },
             },
             grid: { display: false },
             border: { display: false },

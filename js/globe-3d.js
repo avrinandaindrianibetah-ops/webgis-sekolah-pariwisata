@@ -8,7 +8,7 @@
  */
 
 import { CONFIG, normalizeKategori, normalizeKecamatan } from './config.js';
-import { buildCategoryPinHTML } from './category-visuals.js';
+import { getCategoryVisual } from './category-visuals.js';
 
 const RASTER_LAYER_IDS = ['bm-osm', 'bm-googleStreets', 'bm-satellite', 'bm-terrain', 'bm-dark'];
 
@@ -136,11 +136,15 @@ export function createGlobe3D(options = {}) {
   let orbitWheelTimer = null;
   let isCameraTransitioning = false;
   let isUserInteracting = false;
+  let isOrbitStepping = false;
+  let lastOrbitTs = 0;
+  let pinSpritesReady = false;
+  let hoveredPinId = null;
 
   let cachedFeatures = [];
   let cachedKecGeoJSON = null;
   let cachedKabGeoJSON = null;
-  const domMarkers = new Map();
+  const featureIndex = new Map();
 
   function getContainer() {
     return document.getElementById(containerId);
@@ -240,17 +244,69 @@ export function createGlobe3D(options = {}) {
     }
   }
 
-  function clearDomMarkers() {
-    domMarkers.forEach(({ marker }) => marker.remove());
-    domMarkers.clear();
+  // Rasterize crisp 2x Retina SVG category teardrop pins into native MapLibre WebGL textures
+  // sehingga 100% pin terkunci di GPU WebGL (nol lag, nol getar, nol tembus belakang bumi saat Orbit!)
+  function loadSvgAsImage(svgMarkup) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
+    });
   }
 
-  function renderDomMarkers() {
-    if (!globeMap) return;
-    clearDomMarkers();
+  function buildPinSpriteSvg(color, borderColor, iconSvg) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="72" viewBox="0 0 30 36">
+      <defs>
+        <filter id="s" x="-25%" y="-15%" width="150%" height="150%">
+          <feDropShadow dx="0" dy="1.4" stdDeviation="1.3" flood-color="#050D1D" flood-opacity="0.45"/>
+        </filter>
+      </defs>
+      <path d="M15 2C8.37 2 3 7.37 3 14c0 8.55 10.65 18.7 11.42 19.42a.85.85 0 0 0 1.16 0C16.35 32.7 27 22.55 27 14 27 7.37 21.63 2 15 2Z"
+        fill="${color}" stroke="#FFFFFF" stroke-width="2" filter="url(#s)"/>
+      <circle cx="15" cy="13.6" r="8.6" fill="${borderColor}" fill-opacity="0.22"/>
+      <g transform="translate(8.4 7.1) scale(0.55)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        ${iconSvg}
+      </g>
+    </svg>`;
+  }
 
-    const stageEl = document.querySelector('.map-canvas-stage');
+  async function ensurePinSpritesRegistered() {
+    if (!globeMap || !styleReady) return;
+    const samples = [
+      ['Sekolah', 'SMA'],
+      ['Sekolah', 'SMP'],
+      ['Sekolah', 'SD'],
+      ['Sekolah', 'TK'],
+      ['Pariwisata', 'Wisata Alam'],
+      ['Pariwisata', 'Wisata Budaya'],
+      ['Pariwisata', 'Wisata Kuliner'],
+      ['Pariwisata', 'Wisata Religi'],
+      ['Pariwisata', 'Wisata Buatan'],
+    ];
 
+    const tasks = samples.map(async ([kat, sub]) => {
+      const vis = getCategoryVisual(kat, sub);
+      const imageId = `pin-${vis.key}`;
+      if (globeMap.hasImage(imageId)) return;
+      try {
+        const svg = buildPinSpriteSvg(vis.color, vis.borderColor, vis.iconSvg);
+        const img = await loadSvgAsImage(svg);
+        if (globeMap && !globeMap.hasImage(imageId)) {
+          globeMap.addImage(imageId, img, { pixelRatio: 2 });
+        }
+      } catch (err) {
+        console.warn('[WebGIS 3D] Gagal mendaftarkan sprite pin:', imageId, err);
+      }
+    });
+
+    await Promise.all(tasks);
+    pinSpritesReady = true;
+  }
+
+  function buildPointsGeoJSON() {
+    featureIndex.clear();
+    const out = [];
     cachedFeatures.forEach((feature) => {
       const coords = feature?.geometry?.coordinates;
       if (!Array.isArray(coords) || coords.length < 2) return;
@@ -262,51 +318,52 @@ export function createGlobe3D(options = {}) {
       const id = String(p.ID || `${lat},${lng}`);
       const kategori = normalizeKategori(p.KATEGORI);
       const subKat = String(p.SUB_KAT || '');
+      const vis = getCategoryVisual(kategori, subKat);
 
-      const wrapper = document.createElement('button');
-      wrapper.type = 'button';
-      wrapper.className = 'globe-pin-btn';
-      wrapper.setAttribute('aria-label', p.NAMA_OBJEK || 'Lokasi Sitaro');
-      wrapper.innerHTML = buildCategoryPinHTML(kategori, subKat);
-
-      wrapper.addEventListener('mouseenter', () => {
-        const rect = wrapper.getBoundingClientRect();
-        const stageRect = stageEl ? stageEl.getBoundingClientRect() : { left: 0, top: 0 };
-        onMarkerHover(feature, {
-          x: rect.left - stageRect.left + rect.width / 2,
-          y: rect.top - stageRect.top,
-        });
+      featureIndex.set(id, { feature, lng, lat });
+      out.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [lng, lat] },
+        properties: {
+          _featureId: id,
+          _pinImage: `pin-${vis.key}`,
+          _name: p.NAMA_OBJEK || 'Lokasi Sitaro',
+        },
       });
-
-      wrapper.addEventListener('mouseleave', () => {
-        onMarkerLeave();
-      });
-
-      wrapper.addEventListener('click', (e) => {
-        e.stopPropagation();
-        onMarkerLeave();
-        runWithOrbitPreserved(() => {
-          globeMap.flyTo({
-            center: [lng, lat],
-            zoom: Math.max(globeMap.getZoom(), 16.2),
-            pitch: 60,
-            bearing: globeMap.getBearing() + 18,
-            duration: 1250,
-            essential: true,
-          });
-        }, 1400);
-        onMarkerClick(feature);
-      });
-
-      const marker = new window.maplibregl.Marker({
-        element: wrapper,
-        anchor: 'bottom',
-      })
-        .setLngLat([lng, lat])
-        .addTo(globeMap);
-
-      domMarkers.set(id, { marker, feature, lng, lat });
     });
+    return { type: 'FeatureCollection', features: out };
+  }
+
+  async function renderWebGLMarkers() {
+    if (!globeMap || !styleReady) return;
+    if (!pinSpritesReady) {
+      await ensurePinSpritesRegistered();
+    }
+    if (!globeMap || !styleReady) return;
+
+    const geojson = buildPointsGeoJSON();
+    if (globeMap.getSource('sitaro-points')) {
+      globeMap.getSource('sitaro-points').setData(geojson);
+    } else {
+      globeMap.addSource('sitaro-points', { type: 'geojson', data: geojson });
+    }
+
+    if (!globeMap.getLayer('sitaro-pins-layer')) {
+      globeMap.addLayer({
+        id: 'sitaro-pins-layer',
+        type: 'symbol',
+        source: 'sitaro-points',
+        layout: {
+          'icon-image': ['get', '_pinImage'],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 2, 0.52, 8, 0.84, 11.5, 0.96, 16, 1.08],
+          'icon-anchor': 'bottom',
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'icon-pitch-alignment': 'viewport',
+          'icon-rotation-alignment': 'viewport',
+        },
+      });
+    }
   }
 
   function syncControlsUI() {
@@ -330,11 +387,13 @@ export function createGlobe3D(options = {}) {
       cancelAnimationFrame(orbitFrameId);
       orbitFrameId = null;
     }
+    lastOrbitTs = 0;
   }
 
   function ensureOrbitLoopRunning() {
     if (!orbitEnabled || !globeMap || !active || isCameraTransitioning || isUserInteracting) return;
     if (!orbitFrameId) {
+      lastOrbitTs = 0;
       orbitFrameId = requestAnimationFrame(stepOrbit);
     }
   }
@@ -373,18 +432,29 @@ export function createGlobe3D(options = {}) {
     syncControlsUI();
   }
 
-  function stepOrbit() {
+  function stepOrbit(ts) {
     orbitFrameId = null;
     if (!orbitEnabled || !globeMap || !active || isCameraTransitioning || isUserInteracting) return;
-    const z = globeMap.getZoom();
-    if (z < 5) {
-      // Rotasi bola bumi perlahan di tampilan orbital Globe
-      const c = globeMap.getCenter();
-      globeMap.setCenter([c.lng + 0.14, c.lat]);
-    } else {
-      // Orbit kamera 3D mengelilingi kepulauan Sitaro
-      globeMap.rotateTo((globeMap.getBearing() + 0.15) % 360, { duration: 0 });
+
+    const dt = lastOrbitTs ? Math.min(2.5, (ts - lastOrbitTs) / 16.67) : 1;
+    lastOrbitTs = ts;
+
+    isOrbitStepping = true;
+    try {
+      const z = globeMap.getZoom();
+      if (z < 5) {
+        // Rotasi bola bumi halus di tampilan orbital Globe (pin terkunci GPU & tertutup horizon otomatis)
+        const c = globeMap.getCenter();
+        globeMap.setCenter([c.lng + 0.12 * dt, c.lat]);
+      } else {
+        // Orbit kamera 3D sinkron mengelilingi titik pusat kepulauan — ZERO event-storm, pin 100% diam di lokasi!
+        const nextBearing = (globeMap.getBearing() + 0.14 * dt) % 360;
+        globeMap.setBearing(nextBearing);
+      }
+    } finally {
+      isOrbitStepping = false;
     }
+
     orbitFrameId = requestAnimationFrame(stepOrbit);
   }
 
@@ -464,13 +534,56 @@ export function createGlobe3D(options = {}) {
 
       globeMap.on('style.load', () => {
         styleReady = true;
+        pinSpritesReady = false;
         if (typeof globeMap.setProjection === 'function') {
           globeMap.setProjection({ type: 'globe' });
         }
         applyDarkRasterClass();
         syncVectorLayers();
-        renderDomMarkers();
+        renderWebGLMarkers();
         syncControlsUI();
+      });
+
+      // Interaksi hover & klik langsung pada WebGL GPU layer 'sitaro-pins-layer'
+      globeMap.on('mousemove', 'sitaro-pins-layer', (e) => {
+        const hit = e.features?.[0];
+        const fid = hit?.properties?._featureId;
+        if (!fid) return;
+        const entry = featureIndex.get(String(fid));
+        if (!entry) return;
+        globeMap.getCanvas().style.cursor = 'pointer';
+        if (hoveredPinId !== fid || e.point) {
+          hoveredPinId = fid;
+          const pt = globeMap.project([entry.lng, entry.lat]);
+          onMarkerHover(entry.feature, { x: pt.x, y: pt.y - 34 });
+        }
+      });
+
+      globeMap.on('mouseleave', 'sitaro-pins-layer', () => {
+        hoveredPinId = null;
+        if (globeMap) globeMap.getCanvas().style.cursor = '';
+        onMarkerLeave();
+      });
+
+      globeMap.on('click', 'sitaro-pins-layer', (e) => {
+        const hit = e.features?.[0];
+        const fid = hit?.properties?._featureId;
+        if (!fid) return;
+        const entry = featureIndex.get(String(fid));
+        if (!entry) return;
+        hoveredPinId = null;
+        onMarkerLeave();
+        runWithOrbitPreserved(() => {
+          globeMap.flyTo({
+            center: [entry.lng, entry.lat],
+            zoom: Math.max(globeMap.getZoom(), 16.2),
+            pitch: 60,
+            bearing: globeMap.getBearing() + 18,
+            duration: 1250,
+            essential: true,
+          });
+        }, 1400);
+        onMarkerClick(entry.feature);
       });
 
       globeMap.on('load', () => {
@@ -497,7 +610,7 @@ export function createGlobe3D(options = {}) {
 
       ['dragstart', 'rotatestart', 'pitchstart', 'zoomstart'].forEach((ev) => {
         globeMap.on(ev, () => {
-          if (isCameraTransitioning) return;
+          if (isOrbitStepping || isCameraTransitioning) return;
           isUserInteracting = true;
           pauseOrbitLoopOnly();
           onMarkerLeave();
@@ -506,6 +619,7 @@ export function createGlobe3D(options = {}) {
 
       ['dragend', 'rotateend', 'pitchend', 'zoomend'].forEach((ev) => {
         globeMap.on(ev, () => {
+          if (isOrbitStepping) return;
           isUserInteracting = false;
           ensureOrbitLoopRunning();
         });
@@ -529,6 +643,7 @@ export function createGlobe3D(options = {}) {
       });
 
       globeMap.on('moveend', () => {
+        if (isOrbitStepping) return;
         emitCameraHUD(null);
         syncControlsUI();
         if (isCameraTransitioning) {
@@ -590,7 +705,7 @@ export function createGlobe3D(options = {}) {
 
     if (globeMap && styleReady) {
       syncVectorLayers();
-      renderDomMarkers();
+      renderWebGLMarkers();
     }
   }
 
@@ -661,7 +776,7 @@ export function createGlobe3D(options = {}) {
 
   function focusFeature(featureId) {
     if (!globeMap) return false;
-    const entry = domMarkers.get(String(featureId));
+    const entry = featureIndex.get(String(featureId));
     if (!entry) return false;
     runWithOrbitPreserved(() => {
       globeMap.flyTo({
