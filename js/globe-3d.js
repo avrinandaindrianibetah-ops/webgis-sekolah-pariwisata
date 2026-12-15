@@ -676,6 +676,16 @@ export function createGlobe3D(options = {}) {
     return true;
   }
 
+  function setCamera(lat, lng, zoom) {
+    if (!globeMap || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    runWithOrbitPreserved(() => {
+      globeMap.jumpTo({
+        center: [lng, lat],
+        zoom: Number.isFinite(zoom) ? Math.min(19, Math.max(2, zoom)) : globeMap.getZoom(),
+      });
+    }, 600);
+  }
+
   function getCameraState() {
     if (!globeMap) return null;
     const c = globeMap.getCenter();
@@ -698,6 +708,7 @@ export function createGlobe3D(options = {}) {
     toggleTilt,
     toggleRelief,
     focusFeature,
+    setCamera,
     getCameraState,
     resize,
   };

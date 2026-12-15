@@ -94,7 +94,7 @@ export function getCategoryVisual(rawKategori, rawSubKat = '') {
     return {
       group: 'Sekolah',
       key: 'sd',
-      label: 'SD / Dasar',
+      label: 'SD',
       color: '#0284C7',
       borderColor: '#0369A1',
       iconSvg: ICONS.schoolBuilding,
@@ -287,7 +287,7 @@ export function getLegendIconItems() {
   return [
     { ...getCategoryVisual('Sekolah', 'SMA'), title: 'SMA / SMK / PT' },
     { ...getCategoryVisual('Sekolah', 'SMP'), title: 'SMP' },
-    { ...getCategoryVisual('Sekolah', 'SD'), title: 'SD / Dasar' },
+    { ...getCategoryVisual('Sekolah', 'SD'), title: 'SD' },
     { ...getCategoryVisual('Sekolah', 'TK'), title: 'TK / PAUD' },
     { ...getCategoryVisual('Pariwisata', 'Wisata Alam'), title: 'Wisata Alam' },
     { ...getCategoryVisual('Pariwisata', 'Wisata Budaya'), title: 'Budaya & Sejarah' },

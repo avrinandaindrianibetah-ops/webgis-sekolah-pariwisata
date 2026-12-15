@@ -19,7 +19,7 @@ import {
 import { createDashboard } from './dashboard.js';
 import { createGisAnalysis } from './gis-analysis.js';
 import { createGlobe3D } from './globe-3d.js';
-import { buildHoverCardHTML, getLocationImageInfo, getCategoryVisual } from './category-visuals.js';
+import { buildHoverCardHTML, getLocationImageInfo, getCategoryVisual, getLegendIconItems } from './category-visuals.js';
 import { exportToExcel, exportToCSV, exportToGeoJSON, downloadMapPDF, printMapPDF } from './export.js';
 
 // =========================================================================
@@ -258,6 +258,54 @@ document.addEventListener('DOMContentLoaded', async () => {
   let dashboard = null;
   let globe3D = null;
   let heroSatelliteMap = null;
+  let closeAllActiveFilterPanels = () => {};
+  let globeLegendMinimized = window.matchMedia('(max-width: 768px)').matches;
+
+  function renderGlobeLegend() {
+    const el = document.getElementById('globe-legend');
+    if (!el) return;
+    el.classList.toggle('legend-minimized', globeLegendMinimized);
+
+    const iconsHtml = getLegendIconItems()
+      .map(
+        (item) => `
+          <div class="legend-icon-item">
+            <span class="legend-pin-swatch" style="background-color:${item.color};">
+              <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${item.iconSvg}</svg>
+            </span>
+            <span>${escapeHTML(item.title)}</span>
+          </div>
+        `
+      )
+      .join('');
+
+    el.innerHTML = `
+      <div class="legend-header-row">
+        <h4>Legenda 3D</h4>
+        <button type="button" class="legend-toggle-btn" id="globe-legend-toggle-btn" title="${globeLegendMinimized ? 'Perluas Legenda' : 'Lipat Legenda'}" aria-label="${globeLegendMinimized ? 'Perluas Legenda' : 'Lipat Legenda'}">
+          ${globeLegendMinimized ? '+' : '&minus;'}
+        </button>
+      </div>
+      <div class="legend-content">
+        <div class="legend-icon-grid">${iconsHtml}</div>
+        <div class="legend-boundary-group">
+          <div class="legend-item">
+            <span class="legend-swatch" style="background-color:#2563EB;"></span>
+            <span>Relief 3D Kecamatan</span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-line" style="background-color:#F59E0B;"></span>
+            <span>Batas Kabupaten</span>
+          </div>
+        </div>
+      </div>
+    `;
+
+    el.querySelector('#globe-legend-toggle-btn')?.addEventListener('click', () => {
+      globeLegendMinimized = !globeLegendMinimized;
+      renderGlobeLegend();
+    });
+  }
 
   // =========================================================================
   // RICH FLOATING HOVER POP-UP CARD CONTROLLER (2D LEAFLET & 3D GLOBE)
@@ -529,6 +577,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         populateSubkategoriDropdown();
         populateKecamatanDropdowns(state.allFeatures);
         dashboard.init(state.allFeatures, state.darkMode, state.kecamatanGeoJSON);
+        if (state.activePage === 'dashboard') {
+          triggerPageScrollReveal('page-dashboard');
+          dashboard.onPageShow();
+        }
         analysis.setData(state.allFeatures, state.kecamatanGeoJSON);
 
         applyFilters();
@@ -713,27 +765,55 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     let homeCountersTriggered = false;
+    const markVisible = (el) => {
+      if (el.classList.contains('is-visible')) return;
+      el.classList.add('is-visible');
+      if (pageId === 'page-home' && !homeCountersTriggered && el.classList.contains('home-stat-col')) {
+        homeCountersTriggered = true;
+        animateHomeKpiCounters();
+      }
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (!entry.isIntersecting) return;
-          entry.target.classList.add('is-visible');
-          if (pageId === 'page-home' && !homeCountersTriggered && entry.target.classList.contains('home-stat-col')) {
-            homeCountersTriggered = true;
-            animateHomeKpiCounters();
-          }
+          markVisible(entry.target);
           observer.unobserve(entry.target);
         });
       },
       {
         root: pageEl,
-        threshold: 0.1,
-        rootMargin: '0px 0px -24px 0px',
+        threshold: 0.01,
+        rootMargin: '0px 0px 48px 0px',
       }
     );
 
     targets.forEach((el) => observer.observe(el));
-    scrollRevealObservers.set(pageId, observer);
+
+    // Jaminan anti-hilang: pindai elemen yang sudah masuk viewport segera & saat scroll ringan
+    const sweepVisibleInViewport = () => {
+      const rootRect = pageEl.getBoundingClientRect();
+      if (!rootRect.height) return;
+      targets.forEach((el) => {
+        if (el.classList.contains('is-visible')) return;
+        const r = el.getBoundingClientRect();
+        if (r.top <= rootRect.bottom + 48 && r.bottom >= rootRect.top - 24) {
+          markVisible(el);
+          observer.unobserve(el);
+        }
+      });
+    };
+
+    requestAnimationFrame(sweepVisibleInViewport);
+    setTimeout(sweepVisibleInViewport, 280);
+    pageEl.addEventListener('scroll', sweepVisibleInViewport, { passive: true });
+    scrollRevealObservers.set(pageId, {
+      disconnect: () => {
+        observer.disconnect();
+        pageEl.removeEventListener('scroll', sweepVisibleInViewport);
+      },
+    });
   }
 
   function bindHomeShortcuts() {
@@ -757,6 +837,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const allowed = ['home', 'map', 'dashboard', 'analysis', 'data'];
     const target = allowed.includes(pageKey) ? pageKey : 'home';
     state.activePage = target;
+    closeAllActiveFilterPanels();
 
     // Sinkronisasi pill navigasi desktop & mobile
     document.querySelectorAll('.nav-pill[data-page]').forEach((btn) => {
@@ -848,6 +929,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     hideMapHoverCard(true);
     const mapEl = document.getElementById('map');
     const globeControls = document.getElementById('globe-controls-bar');
+    const globeRightToolbar = document.getElementById('globe-right-toolbar');
+    const globeLegendEl = document.getElementById('globe-legend');
     const clusterBlock = document.getElementById('cluster-filter-block');
     const clusterBtn = document.getElementById('cluster-toggle-btn');
 
@@ -872,6 +955,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       state.viewMode = '3d';
       mapEl?.classList.add('hidden');
       globeControls?.classList.remove('hidden');
+      globeRightToolbar?.classList.remove('hidden');
+      globeLegendEl?.classList.remove('hidden');
+      renderGlobeLegend();
+      if (window.lucide) window.lucide.createIcons();
       clusterBlock?.classList.add('hidden');
       clusterBtn?.classList.add('hidden');
     } else {
@@ -879,6 +966,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       globe3D.setActive(false);
       mapEl?.classList.remove('hidden');
       globeControls?.classList.add('hidden');
+      globeRightToolbar?.classList.add('hidden');
+      globeLegendEl?.classList.add('hidden');
       clusterBlock?.classList.remove('hidden');
       clusterBtn?.classList.remove('hidden');
       requestAnimationFrame(() => mapCore.invalidateSize());
@@ -1219,6 +1308,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     const closeMobileFiltersPopover = closeAllFilterPanels;
+    closeAllActiveFilterPanels = closeAllFilterPanels;
 
     // GIS Panel Collapse / Reopen / Mobile Drawer
     document.getElementById('gis-collapse-btn')?.addEventListener('click', () => setGisPanelCollapsed(true));
@@ -1285,6 +1375,33 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('globe-orbit-btn')?.addEventListener('click', () => globe3D.toggleOrbit());
     document.getElementById('globe-tilt-btn')?.addEventListener('click', () => globe3D.toggleTilt());
     document.getElementById('globe-relief-btn')?.addEventListener('click', () => globe3D.toggleRelief());
+
+    document.getElementById('globe-reset-view-btn')?.addEventListener('click', () => {
+      document.querySelectorAll('.island-jump-btn[data-island]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.island === 'all');
+      });
+      globe3D.flyToIsland('all');
+      showToast('Tampilan 3D dikembalikan ke seluruh wilayah Sitaro.', 'info');
+    });
+
+    document.getElementById('globe-share-btn')?.addEventListener('click', () => copyShareablePermalink());
+
+    document.getElementById('globe-fullscreen-btn')?.addEventListener('click', () => {
+      const target = document.getElementById('map-workspace') || document.documentElement;
+      if (!document.fullscreenElement) target.requestFullscreen?.().catch(() => {});
+      else document.exitFullscreen?.().catch(() => {});
+    });
+
+    document.addEventListener('fullscreenchange', () => {
+      const btn = document.getElementById('globe-fullscreen-btn');
+      if (!btn) return;
+      const isFs = Boolean(document.fullscreenElement);
+      btn.classList.toggle('active', isFs);
+      btn.innerHTML = isFs
+        ? '<i data-lucide="minimize-2" class="icon-sm"></i>'
+        : '<i data-lucide="maximize-2" class="icon-sm"></i>';
+      if (window.lucide) window.lucide.createIcons();
+    });
 
     // Quick-Jump 3 Gugus Pulau Kepulauan Sitaro (Sinkron 2D & 3D Globe)
     document.querySelectorAll('.island-jump-btn[data-island]').forEach((btn) => {
@@ -1422,8 +1539,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       navigateToPage(targetPage);
     }
 
-    if (params.get('view') === '3d' && (targetPage === 'map' || !targetPage)) {
-      setTimeout(() => setViewMode('3d'), 120);
+    const is3DPermalink = params.get('view') === '3d' && (targetPage === 'map' || !targetPage);
+    if (is3DPermalink) {
+      setTimeout(() => {
+        setViewMode('3d');
+        if (Number.isFinite(pLat) && Number.isFinite(pLng) && Number.isFinite(pZoom)) {
+          setTimeout(() => globe3D.setCamera(pLat, pLng, pZoom), 750);
+        }
+      }, 120);
     }
 
     if (pId) {
@@ -2374,10 +2497,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     const ensureMapVisibleForExport = async () => {
+      if (state.viewMode === '3d') {
+        setViewMode('2d');
+        await new Promise((r) => setTimeout(r, 320));
+      }
       if (state.activePage !== 'map' && state.activePage !== 'analysis') {
         navigateToPage('map');
         setLocationDrawerOpen(false);
         await new Promise((r) => setTimeout(r, 480));
+        mapCore.invalidateSize();
+        await new Promise((r) => setTimeout(r, 200));
+      } else {
+        setLocationDrawerOpen(false);
         mapCore.invalidateSize();
         await new Promise((r) => setTimeout(r, 200));
       }

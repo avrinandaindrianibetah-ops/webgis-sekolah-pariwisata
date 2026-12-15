@@ -291,7 +291,7 @@
               </div>
               <div class="home-meta-row">
                 <dt>Pustaka GIS</dt>
-                <dd>Leaflet.js, MarkerCluster, Turf.js v7, Chart.js, SheetJS, html2canvas &amp; jsPDF.</dd>
+                <dd>Leaflet.js, MapLibre GL JS v5 (3D Globe), MarkerCluster, Leaflet.heat, Turf.js v7, Chart.js, SheetJS, html2canvas &amp; jsPDF.</dd>
               </div>
               <div class="home-meta-row">
                 <dt>Kontributor</dt>
@@ -767,6 +767,21 @@
         <span class="coord-hud-scale" id="map-scale-readout">5 km</span>
       </div>
       </div><!-- /.map-bottom-left-dock -->
+
+      <!-- Toolbar Aksi Kanan & Legenda Peta Khusus Mode 3D Globe (Menggantikan Kontrol Leaflet yang Tersembunyi di 3D) -->
+      <div class="globe-right-toolbar hidden" id="globe-right-toolbar" role="toolbar" aria-label="Alat Bantu Peta 3D Globe">
+        <button type="button" class="map-tool-btn" id="globe-reset-view-btn" title="Reset Tampilan Kepulauan Sitaro" aria-label="Reset Tampilan Sitaro">
+          <i data-lucide="scan" class="icon-sm"></i>
+        </button>
+        <button type="button" class="map-tool-btn" id="globe-share-btn" title="Salin Tautan Kondisi Peta 3D" aria-label="Salin Tautan Kondisi Peta 3D">
+          <i data-lucide="share-2" class="icon-sm"></i>
+        </button>
+        <button type="button" class="map-tool-btn" id="globe-fullscreen-btn" title="Layar Penuh (Fullscreen)" aria-label="Layar Penuh">
+          <i data-lucide="maximize-2" class="icon-sm"></i>
+        </button>
+      </div>
+
+      <div class="legend globe-legend hidden" id="globe-legend" aria-label="Legenda Peta 3D Globe"></div>
 
       <!-- Loading Overlay -->
       <div class="map-loader" id="map-loader">
@@ -1255,7 +1270,9 @@
           <h3>Teknologi &amp; Pustaka</h3>
           <div class="tech-grid">
             <span class="tech-chip mono-text">Leaflet 1.9.4</span>
+            <span class="tech-chip mono-text">MapLibre GL v5</span>
             <span class="tech-chip mono-text">MarkerCluster</span>
+            <span class="tech-chip mono-text">Leaflet.heat</span>
             <span class="tech-chip mono-text">Turf.js v7</span>
             <span class="tech-chip mono-text">Chart.js</span>
             <span class="tech-chip mono-text">SheetJS 0.20.3</span>

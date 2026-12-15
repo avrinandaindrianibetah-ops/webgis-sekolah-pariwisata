@@ -624,12 +624,24 @@ export function createDashboard(options = {}) {
       },
       {
         root: pageDash,
-        threshold: 0.16,
-        rootMargin: '0px 0px -24px 0px',
+        threshold: 0.01,
+        rootMargin: '0px 0px 48px 0px',
       }
     );
 
     targetMap.forEach((_key, el) => chartScrollObserver.observe(el));
+
+    // Jaminan anti-blank: cek langsung elemen yang sudah masuk viewport saat dibuka
+    requestAnimationFrame(() => {
+      const rootRect = pageDash.getBoundingClientRect();
+      targetMap.forEach((key, el) => {
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= rootRect.bottom + 48 && rect.bottom >= rootRect.top) {
+          triggerChart(key);
+          chartScrollObserver?.unobserve(el);
+        }
+      });
+    });
   }
 
   function populateCompareDropdowns() {
